@@ -1,0 +1,128 @@
+# Matinee — Build Plan
+
+Order of work, status and open items. Update the checkboxes and the status log as work lands. Dates are 2026.
+
+Rule of order: each layer depends on the one before it — app → containers → DEV cluster → PROD infra → GitOps → CI/CD → observability → reliability/security/data → handover.
+
+---
+
+## Key dates
+
+| Date | Milestone | Must show |
+|---|---|---|
+| Tue 1 Dec | Kickoff | Selection sheet row, private repo (lead as collaborator), first commit = application code only, Redmine project |
+| **Fri 4 Dec** | **Checkpoint 1 — Plan approved** | App running locally; BRD, WBS, Project Plan, Technical Specification v1; Redmine Epics/Stories/Tasks; Databricks account + data path tested once |
+| **Fri 11 Dec** | **Checkpoint 2 — Platform live** | DEV (Vagrant VM) and PROD (AWS) built from code; every service on Kubernetes; tags and names per rules |
+| Wed 16 Dec | No work (Victory Day) | Server stopped |
+| **Fri 18 Dec** | **Checkpoint 3 — Safe changes, visible health** | Change reaches PROD automatically: tested, scanned, same build, with approval; bad release rolled back without downtime; health of every service; alert fires; measured SLO |
+| **Thu 24 Dec** | **Checkpoint 4 — Ready for handover** | Backup + restore proven; failures rehearsed; RTO/RPO stated; secured; daily data flow + report; cost known; Operations Runbook, Recovery Plan and Test Report, Cost Report, final Technical Specification, all decision records |
+| Fri 25 Dec | No work (Christmas) | Server stopped |
+| Mon 28 Dec | Feature freeze | Fixes, documents, clean-up only |
+| Tue 29 Dec | Final freeze | Tag `v1.0.0`; release declaration + ≤ 8 slides on Redmine |
+| Wed 30 Dec | Final presentation | Live demo, Q&A, live destroy, clean-up proof, reflection, close tickets |
+
+---
+
+## Phase 0 — Kickoff (Tue 1 Dec)
+
+- [ ] Row in the selection sheet: Movie / Cinema Booking, `matinee`, own code
+- [x] Private GitHub repository created
+- [ ] Engineering lead added as collaborator
+- [ ] Redmine project ready; Epics `W1`–`W4` created
+- [ ] AWS: new access key, MFA on
+- [ ] Databricks Free Edition account created
+- [ ] First application-code commit (skeleton services, **no Docker/K8s/IaC/pipeline files**)
+
+## Phase 1 — Application and plan (Wed 2 – Fri 4 Dec) → Checkpoint 1
+
+Service build order (each depends on the contracts of the previous ones):
+
+| # | Component | Done when |
+|---|---|---|
+| 1 | Shared contracts | ARCHITECTURE.md §2 API, data model and event schema agreed |
+| 2 | `user-svc` (Go) | Register/login/me work; RS256 JWT issued; unit tests pass; `/healthz` `/readyz` `/metrics` |
+| 3 | `catalog-svc` (Node/TS) | Movies, shows, show detail endpoints; seed script loads sample data; tests pass |
+| 4 | `payment-svc` (Python) | Approve/decline mock; idempotency proven by test (same key → same result, one row) |
+| 5 | `booking-svc` (Go) | Seat map, holds (Redis `SET NX EX`), bookings with payment call, `booking.confirmed` published; tests for double hold, decline, retry |
+| 6 | `notification-svc` (Python) | Consumes the event, sends to Mailpit / logs, manual ack, DLQ on repeated failure |
+| 7 | `frontend` (React) | Browse → show → seat map → login → hold → pay → confirmation → my bookings |
+| 8 | `tools/data-generator` | Generates N bookings through the API |
+| 9 | Local run | `docker compose up` starts all services + Postgres, MongoDB, Redis, RabbitMQ, Mailpit, Traefik gateway (file-provider routes mirroring the HTTPRoutes); full booking flow works in the browser |
+
+Also in Phase 1:
+- [ ] Dockerfiles per service (multi-stage, non-root, pinned tags) — committed after the first app-code commit
+- [ ] BRD, WBS, Project Plan, Technical Specification v1 in `docs/deliverables/`
+- [ ] Redmine plan: Epic per week → Stories → Tasks ≤ 8 h, with dates and estimates
+- [ ] Spike: Terraform creates the state bucket and one IAM role with the boundary and 5 tags (proves permissions)
+- [ ] Spike: CSV → S3 → Databricks volume → trivial job run (proves the data path)
+- [ ] Evidence page in Redmine before the checkpoint
+
+## Phase 2 — Platform live (Mon 7 – Fri 11 Dec) → Checkpoint 2
+
+- [ ] `infra/bootstrap/install-k3s.sh` (shared, idempotent): Traefik `HelmChartConfig` with Gateway API provider; Gateway API CRDs present; PROD: `matinee-tls` self-signed Secret + HTTP → HTTPS redirect
+- [ ] `infra/dev-vm/Vagrantfile` (Ubuntu 24.04, 4 vCPU, 10 GiB, `192.168.56.10`); VirtualBox speed checked
+- [ ] Data store StatefulSets (Postgres with init for databases/logins, MongoDB, Redis, RabbitMQ) in `deploy/platform`
+- [ ] `matinee-gateway` Gateway + DEV admin HTTPRoutes in `deploy/platform/gateway`
+- [ ] Kustomize base + overlays for every service (incl. HTTPRoute for exposed services); services running in DEV
+- [ ] Terraform `state-bootstrap` + `prod`: VPC, subnet, IGW, routes, S3 endpoint, SG, IAM roles, EC2 with user-data, EBS, ECR repos, S3 buckets, SSM parameters, SNS, EventBridge Scheduler start/stop
+- [ ] Argo CD (trimmed) installed in DEV and PROD; app-of-apps roots in `deploy/argocd/{dev,prod}`
+- [ ] Secrets: External Secrets + SSM in PROD; Sealed Secrets in DEV
+- [ ] Jenkins on the DEV VM (Compose + JCasC); builds all images and pushes to ECR
+- [ ] App running in PROD at `https://<public-ip>/`
+- [ ] Rebuild demo: `vagrant destroy/up` and `terraform destroy/apply` both return a working platform
+- [ ] Memory measured on PROD against ARCHITECTURE.md §9
+
+## Phase 3 — Safe changes, visible health (Mon 14 – Fri 18 Dec, no work Wed 16) → Checkpoint 3
+
+- [ ] Shared Jenkins service pipeline: change detection → lint → unit → gitleaks → Semgrep → build → Trivy → push → commit dev tag → wait → smoke test → approval → commit prod tag
+- [ ] Argo Rollouts canary with Prometheus analysis, traffic split by HTTPRoute weights (Gateway API plugin, pinned); Argo CD `ignoreDifferences` on route weights; automatic rollback demonstrated with a deliberately bad release
+- [ ] kube-prometheus-stack (trimmed), Grafana dashboards per service, Alertmanager → SNS (PROD) / Mailpit (DEV)
+- [ ] Fluent Bit → CloudWatch Logs (7 days)
+- [ ] SLOs and burn-rate alerts (Sloth); CloudWatch status-check alarm with auto-recover
+- [ ] `data-export` CronJob + Databricks bundle deployed; **daily runs start** (several days of history needed by Checkpoint 4)
+
+## Phase 4 — Ready for handover (Mon 21 – Thu 24 Dec) → Checkpoint 4
+
+- [ ] Backup CronJobs (pg_dump, mongodump → S3), EBS snapshot schedule + prune Lambda
+- [ ] Restore drill (single database) and full rebuild drill; RTO/RPO measured
+- [ ] Failure tests: pod kill, Postgres kill, notification down (queue holds), RabbitMQ kill, instance reboot, bad release
+- [ ] Security hardening: default-deny NetworkPolicies, PSS `restricted`, IAM review, Trivy report, no secrets in repo history
+- [ ] Data proofs: failed check → email; same-day re-run → no duplicates; backfill; rebuild silver/gold from raw
+- [ ] Cost report from Cost Explorer (current + monthly)
+- [ ] Operations Runbook, Recovery Plan and Test Report, Cost Report, final Technical Specification, decision records complete
+
+## Phase 5 — Freeze and handover (Mon 28 – Wed 30 Dec)
+
+- [ ] Feature freeze: fixes and documents only
+- [ ] Final freeze: tag `v1.0.0`; release declaration (versions in PROD, measured results, cost, known issues); slides
+- [ ] Presentation: problem, what/why, results; live app, change to PROD, health + alert, one recovery; start destroy live
+- [ ] After: proof nothing billable remains; reflection; close tickets; time logs complete
+
+---
+
+## Open items
+
+| Item | Needed by | Status |
+|---|---|---|
+| Trainee ID | Phase 1 spike | Done: `30246` |
+| AWS region (ADR-032) | Phase 1 spike | Undecided (ap-southeast-1 suggested) |
+| Two EBS volumes allowed within 30 GB? (ADR-033) | Phase 2 | Ask trainer |
+| Boundary allows `sts:AssumeRole` between own roles, EventBridge Scheduler role, SNS email subscription (ADR-031) | Phase 1 spike | To test |
+| Exact image/tool versions | Phase 1 | Pin when first used; record in Technical Specification |
+| Assigned VPC CIDR | Phase 2 | Check AWS access details |
+| k3s Traefik version supports Gateway API standard channel; CRDs bundled or installed separately (ADR-034) | Phase 2 | To check on first k3s install |
+| `prom-client` is marked deprecated on npm in favour of `@prometheus-io/client` (0.16.x, new in Aug 2026). Keep or switch for catalog-svc? | Phase 1 | Decide; kept `prom-client` 15.1.3 for now |
+| Starlette warns that `httpx` for `TestClient` is deprecated in favour of `httpx2` (payment-svc tests, warning only) | Phase 1 | Decide; kept `httpx` 0.29.0 for now |
+| Python transitive dependencies are not locked (only direct deps pinned in `pyproject.toml`) | Phase 1 (Dockerfiles) | Decide how to lock (e.g. `pip freeze` constraints file) |
+
+---
+
+## Status log
+
+| Date | Done | Next |
+|---|---|---|
+| 2026-12-02 | Architecture, decisions and build plan written | Kickoff items; start `user-svc` |
+| 2026-12-02 | Gateway decided: Traefik + Gateway API (ADR-034); ADR-017 and ADR-027 updated | Kickoff items; skeleton services |
+| 2026-12-02 | Trainee ID `30246` filled into all names | Kickoff items; skeleton services |
+| 2026-12-02 | Python switched to 3.14 (laptop = image version) | Kickoff items; skeleton services |
+| 2026-12-02 | Skeletons for all six services (#659273): `/healthz`, `/readyz`, `/metrics`, JSON request logs, `X-Request-ID`, env config, graceful shutdown, one test each, linters; root `.gitignore`. All tests and linters pass. Versions: Go 1.27.4, client_golang 1.25.0, Fastify 5.12.8, prom-client 15.1.3, TypeScript 6.0.3, Vitest 5.1.2, ESLint 10.16.0, FastAPI 0.165.0, uvicorn 0.55.0, prometheus-client 0.26.0, pytest 9.2.0, ruff 0.17.6, React 19.3.1, Vite 8.4.1 | Engineer commits skeleton (tick Phase 0 box); start `user-svc` |

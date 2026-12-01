@@ -1,0 +1,551 @@
+# Matinee — Architecture
+
+Matinee is a cinema booking product made production-ready for the BJIT Academy YSD Batch 6 DevOps final project (1–30 Dec 2026). The application is deliberately small; the platform around it is the deliverable.
+
+Trainee ID: `30246` (name prefix `trainee-30246-matinee-`). Placeholder used throughout: `<region>` = AWS region (not decided yet, see [BUILD_PLAN.md](BUILD_PLAN.md#open-items)).
+
+---
+
+## 1. Constraints that shape the design
+
+| Source            | Constraint                                                                                                                                                                                                                                                                                          |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Handbook §3.1     | ≥ 4 services with one business job each, a customer UI, data owned per service, ≥ 2 kinds of data store, direct service calls, ≥ 1 background job, > 1 language                                                                                                                                     |
+| Handbook §4       | 10 must-haves: DEV + PROD, all as code, Kubernetes, safe automated releases, observability + SLO, backup/restore + failure tests, security, daily data report, cost control, handover docs                                                                                                          |
+| AWS guideline     | One region; one `t3a.medium` (2 vCPU, 4 GiB), gp3 ≤ 30 GB; no NAT gateway, Elastic IP or load balancer; allowed services: EC2, VPC, EBS, S3, ECR, IAM (own roles + boundary), SSM, CloudWatch, SNS, Lambda, EventBridge, Cost Explorer; 5 mandatory tags; name prefix; server stopped every evening |
+| Data guideline    | Export → S3 raw → Databricks Free Edition volume (push) → bronze/silver/gold → AI/BI dashboard → email on failure; MERGE, backfill, rebuild from raw; everything as code (Asset Bundles)                                                                                                            |
+| Redmine guideline | Every commit references a ticket (`refs #<ticket>`)                                                                                                                                                                                                                                                 |
+| Handbook §1.3     | No paid third-party services, domains or certificates                                                                                                                                                                                                                                               |
+
+---
+
+## 2. Application
+
+### 2.1 Services
+
+| Service            | Business job                                       | Language / framework                                    | Data store                       | Exposed via gateway    |
+| ------------------ | -------------------------------------------------- | ------------------------------------------------------- | -------------------------------- | ---------------------- |
+| `frontend`         | Customer UI: browse, pick seats, pay, see bookings | React + Vite, served by `nginx-unprivileged`            | —                                | `/`                    |
+| `user-svc`         | Register, login, issue JWT                         | Go (`net/http`, `pgx`, `golang-jwt`)                    | PostgreSQL db `users`            | `/api/users`           |
+| `catalog-svc`      | Movies, halls, shows (times, price, seat layout)   | Node.js 24 LTS + TypeScript (Fastify, `mongodb` driver) | MongoDB db `catalog`             | `/api/catalog`         |
+| `booking-svc`      | Seat map, seat holds, bookings                     | Go (`net/http`, `pgx`, `go-redis`, `amqp091-go`)        | PostgreSQL db `bookings` + Redis | `/api/booking`         |
+| `payment-svc`      | Mock payment (approve / decline), idempotent       | Python 3.14 (FastAPI, `psycopg` 3)                      | PostgreSQL db `payments`         | **No** — internal only |
+| `notification-svc` | Background: send e-ticket on `booking.confirmed`   | Python 3.14 (`pika`)                                    | — (stateless)                    | **No** — consumer only |
+
+Supporting code (not business services):
+
+| Component              | Purpose                                                                               | Language     |
+| ---------------------- | ------------------------------------------------------------------------------------- | ------------ |
+| `tools/data-generator` | Creates realistic daily activity through the public API (register, browse, hold, pay) | Python       |
+| `data/export`          | Daily incremental export → S3 raw → Databricks volume → trigger Databricks job        | Python       |
+| `data/databricks`      | Databricks Asset Bundle: jobs, bronze/silver/gold tables, data checks, dashboard      | Python / SQL |
+
+Features are intentionally minimal. No admin UI: catalog data is loaded by a seed script.
+
+### 2.2 Conventions every service follows
+
+| Concern    | Convention                                                                                                                                                                                                                                                                       |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Port       | Container listens on `8080` (frontend too)                                                                                                                                                                                                                                       |
+| Health     | `GET /healthz` = process alive (liveness). `GET /readyz` = dependencies reachable (readiness)                                                                                                                                                                                    |
+| Metrics    | `GET /metrics` in Prometheus format: request count, latency histogram, errors by route and status                                                                                                                                                                                |
+| Logs       | JSON lines to stdout: `ts`, `level`, `service`, `request_id`, `msg`, plus context fields. No secrets or card numbers in logs                                                                                                                                                     |
+| Request ID | Read `X-Request-ID` or generate one; propagate on outgoing calls; return in response                                                                                                                                                                                             |
+| Config     | Environment variables only (`UPPER_SNAKE_CASE`). Secrets come from Kubernetes Secrets (env or mounted file), never from code or image                                                                                                                                            |
+| Shutdown   | Handle `SIGTERM`: stop accepting, finish in-flight requests (≤ 20 s), close connections                                                                                                                                                                                          |
+| Timeouts   | Outgoing HTTP: 2 s timeout, 1 retry with backoff, only for idempotent or idempotency-keyed calls                                                                                                                                                                                 |
+| Errors     | JSON `{ "error": { "code": "SEAT_TAKEN", "message": "..." } }` with correct HTTP status                                                                                                                                                                                          |
+| Tests      | Unit tests for core logic in every service (Go `testing`, Vitest, pytest)                                                                                                                                                                                                        |
+| Image      | Multi-stage build, non-root user, read-only root filesystem, pinned base image tag (never `latest`). Go → `gcr.io/distroless/static:nonroot`; Node → `node:24-alpine` (non-root) or distroless; Python → `python:3.14-slim` (non-root); frontend → `nginxinc/nginx-unprivileged` |
+| API prefix | Each service serves its full public prefix (e.g. booking-svc serves `/api/booking/...`); the gateway does no path rewriting                                                                                                                                                      |
+
+Common environment variables:
+
+| Variable                 | Used by                | Meaning                                                  |
+| ------------------------ | ---------------------- | -------------------------------------------------------- |
+| `PORT`                   | all                    | Listen port (default `8080`)                             |
+| `LOG_LEVEL`              | all                    | `debug` / `info` / `warn` / `error`                      |
+| `JWT_PUBLIC_KEY_FILE`    | catalog, booking       | Path to user-svc public key (PEM)                        |
+| `JWT_PRIVATE_KEY_FILE`   | user                   | Path to signing key (PEM)                                |
+| `DATABASE_URL`           | user, booking, payment | PostgreSQL DSN for that service's own database and login |
+| `MONGODB_URI`            | catalog                | MongoDB connection string                                |
+| `REDIS_URL`              | booking                | Redis connection string                                  |
+| `RABBITMQ_URL`           | booking, notification  | AMQP URL                                                 |
+| `CATALOG_URL`            | booking                | `http://catalog-svc:8080`                                |
+| `PAYMENT_URL`            | booking                | `http://payment-svc:8080`                                |
+| `SMTP_HOST`, `SMTP_PORT` | notification           | Mailpit in DEV; unset in PROD → log delivery             |
+
+### 2.3 Authentication
+
+- user-svc signs JWTs with **RS256** (private key in a Secret, only mounted into user-svc).
+- Every other service gets the **public key** and **verifies the signature** locally. No call to user-svc per request.
+- Claims: `sub` (user UUID), `email`, `iat`, `exp` (60 min). `iss` = `matinee-user-svc`.
+- Passwords stored as bcrypt hashes.
+- Public routes: list movies and shows, seat map, register, login. Everything under holds and bookings requires a valid token.
+
+### 2.4 API surface (v1)
+
+user-svc
+
+| Method | Path                  | Notes                                         |
+| ------ | --------------------- | --------------------------------------------- |
+| POST   | `/api/users/register` | `{email, password, name}` → `201 {id, email}` |
+| POST   | `/api/users/login`    | `{email, password}` → `{token, expiresAt}`    |
+| GET    | `/api/users/me`       | Requires JWT                                  |
+
+catalog-svc
+
+| Method | Path                                                  | Notes                                                                                                                               |
+| ------ | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/catalog/movies`                                 | List: id, title, genre, durationMin, rating, posterUrl                                                                              |
+| GET    | `/api/catalog/movies/{movieId}`                       | Details                                                                                                                             |
+| GET    | `/api/catalog/movies/{movieId}/shows?date=YYYY-MM-DD` | Shows of a movie on a day                                                                                                           |
+| GET    | `/api/catalog/shows/{showId}`                         | Show: movieId, movieTitle, hallId, startsAt, priceCents, currency, layout `{rows, seatsPerRow}`, capacity. Also used by booking-svc |
+| GET    | `/api/catalog/shows?date=YYYY-MM-DD`                  | All shows of a day (used by the data export for capacity)                                                                           |
+
+booking-svc
+
+| Method | Path                                | Notes                                                                               |
+| ------ | ----------------------------------- | ----------------------------------------------------------------------------------- |
+| GET    | `/api/booking/shows/{showId}/seats` | Every seat with state `AVAILABLE` / `HELD` / `BOOKED`                               |
+| POST   | `/api/booking/holds`                | JWT. `{showId, seats:["C5","C6"]}` → `201 {holdId, expiresAt}` or `409 SEAT_TAKEN`  |
+| DELETE | `/api/booking/holds/{holdId}`       | JWT. Release a hold                                                                 |
+| POST   | `/api/booking/bookings`             | JWT. `{holdId, cardNumber}` → `201` booking (`CONFIRMED`) or `402 PAYMENT_DECLINED` |
+| GET    | `/api/booking/bookings`             | JWT. The caller's bookings                                                          |
+| GET    | `/api/booking/bookings/{bookingId}` | JWT. Own booking only                                                               |
+
+payment-svc (cluster-internal, reachable only from booking-svc)
+
+| Method | Path                    | Notes                                                                                                               |
+| ------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| POST   | `/payments`             | `{idempotencyKey, bookingId, userId, amountCents, currency, cardNumber}` → `{paymentId, status: APPROVED/DECLINED}` |
+| GET    | `/payments/{paymentId}` |                                                                                                                     |
+
+Mock rule: every card is approved except test card `4000000000000002` (declined). Only the last 4 digits are stored.
+
+### 2.5 Data model
+
+**PostgreSQL** — one server, three databases, one login each. A login can only connect to its own database.
+
+| Database   | Login         | Tables                                                                                                                                                                                                                                      |
+| ---------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `users`    | `user_svc`    | `users(id uuid pk, email unique, name, password_hash, created_at, updated_at)`                                                                                                                                                              |
+| `bookings` | `booking_svc` | `bookings(id uuid pk, user_id, show_id, movie_id, movie_title, show_starts_at, seat_count, amount_cents, currency, status, payment_id, created_at, updated_at)`; `booking_seats(booking_id fk, show_id, seat_id, UNIQUE(show_id, seat_id))` |
+| `payments` | `payment_svc` | `payments(id uuid pk, idempotency_key UNIQUE, booking_id, user_id, amount_cents, currency, card_last4, status, created_at)`                                                                                                                 |
+
+- Extra login `etl_reader`: read-only on `bookings` (used by the data export).
+- Money is stored as integer minor units (`amount_cents`), currency `BDT`.
+- `bookings.updated_at` is maintained on every status change (incremental export key).
+- `movie_title` and `show_starts_at` are copied into the booking at creation (reports never need a cross-service join).
+
+**MongoDB** — database `catalog`
+
+| Collection | Document                                                          |
+| ---------- | ----------------------------------------------------------------- |
+| `movies`   | `{_id, title, genre[], durationMin, rating, posterUrl, synopsis}` |
+| `halls`    | `{_id, name, rows, seatsPerRow}` — capacity = rows × seatsPerRow  |
+| `shows`    | `{_id, movieId, hallId, startsAt, priceCents, currency}`          |
+
+Seat IDs: row letter + number, e.g. `A1` … `H10`.
+
+**Redis** — seat holds only (nothing durable)
+
+| Key                      | Value                            | TTL                             |
+| ------------------------ | -------------------------------- | ------------------------------- |
+| `seat:{showId}:{seatId}` | `holdId`                         | 300 s, set with `SET NX EX 300` |
+| `hold:{holdId}`          | JSON `{userId, showId, seats[]}` | 300 s                           |
+
+**RabbitMQ**
+
+| Object                       | Name                                                 |
+| ---------------------------- | ---------------------------------------------------- |
+| Exchange (topic, durable)    | `matinee.events`                                     |
+| Routing key                  | `booking.confirmed`                                  |
+| Queue (durable)              | `notification.booking-confirmed`                     |
+| Dead-letter exchange / queue | `matinee.dlx` / `notification.booking-confirmed.dlq` |
+
+Event `booking.confirmed` (JSON, persistent message, publisher confirms):
+
+```json
+{
+  "eventId": "uuid",
+  "eventType": "booking.confirmed",
+  "occurredAt": "2026-12-10T12:00:00Z",
+  "bookingId": "uuid",
+  "userId": "uuid",
+  "email": "user@example.com",
+  "movieTitle": "string",
+  "showStartsAt": "2026-12-10T18:00:00+06:00",
+  "seats": ["C5", "C6"],
+  "amountCents": 80000,
+  "currency": "BDT"
+}
+```
+
+Consumer acks manually after delivery; on repeated failure the message goes to the DLQ. Processing is idempotent by `eventId`.
+
+### 2.6 Booking flow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor C as Customer
+    participant F as frontend
+    participant G as Traefik
+    participant U as user-svc
+    participant K as catalog-svc
+    participant B as booking-svc
+    participant R as Redis
+    participant P as payment-svc
+    participant Q as RabbitMQ
+    participant N as notification-svc
+
+    C->>G: GET /
+    G->>F: static app
+    F->>K: GET /api/catalog/movies (+ shows)
+    F->>B: GET /api/booking/shows/{id}/seats
+    B->>R: held seats
+    F->>U: POST /api/users/login
+    U-->>F: JWT
+    F->>B: POST /api/booking/holds (JWT)
+    B->>K: GET /api/catalog/shows/{id}
+    B->>R: SET seat:{show}:{seat} NX EX 300 (each seat)
+    B-->>F: holdId, expiresAt
+    F->>B: POST /api/booking/bookings {holdId, card}
+    B->>B: insert booking PENDING + booking_seats
+    B->>P: POST /payments (idempotencyKey = bookingId)
+    P-->>B: APPROVED
+    B->>B: status CONFIRMED
+    B->>R: delete hold keys
+    B->>Q: publish booking.confirmed
+    B-->>F: 201 CONFIRMED
+    Q->>N: deliver
+    N->>N: send e-ticket (Mailpit / log), ack
+```
+
+Rules:
+
+- Seat state = all seats of the hall − rows in `booking_seats` − keys in Redis.
+- Hold: if any `SET NX` fails, release the seats already taken in this request and return `409 SEAT_TAKEN`.
+- Booking: `UNIQUE(show_id, seat_id)` is the final guard against double booking.
+- Payment declined → booking `FAILED`, its `booking_seats` rows deleted, hold released, `402`.
+- Payment call timeout → retry once with the same idempotency key; payment-svc returns the stored result for a known key.
+- Booking statuses: `PENDING` → `CONFIRMED` | `FAILED`.
+- Abandoned hold → Redis expires it after 5 min; no cleanup job.
+
+---
+
+## 3. Environments
+
+|                | DEV                                                                                                                                                                          | PROD                                                                                                                                                                                              |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Host           | Vagrant VM on the laptop (VirtualBox provider), Ubuntu 24.04, 4 vCPU, 10 GiB RAM, private IP `192.168.56.10`                                                                 | EC2 `t3a.medium`, Ubuntu 24.04, public subnet                                                                                                                                                     |
+| Kubernetes     | k3s single node                                                                                                                                                              | k3s single node                                                                                                                                                                                   |
+| Provisioning   | `Vagrantfile` + `infra/bootstrap/install-k3s.sh`                                                                                                                             | Terraform + user-data running the same `install-k3s.sh`                                                                                                                                           |
+| GitOps         | Argo CD → `deploy/argocd/dev`                                                                                                                                                | Argo CD → `deploy/argocd/prod`                                                                                                                                                                    |
+| CI             | Jenkins (Docker container on the VM, outside k3s)                                                                                                                            | — (no CI on the server)                                                                                                                                                                           |
+| Images         | Pulled from ECR (pull token refreshed by a Jenkins job)                                                                                                                      | Pulled from ECR (instance role + k3s ECR credential provider)                                                                                                                                     |
+| Object storage | MinIO (S3-compatible)                                                                                                                                                        | S3                                                                                                                                                                                                |
+| Secrets        | Sealed Secrets                                                                                                                                                               | AWS SSM Parameter Store + External Secrets Operator                                                                                                                                               |
+| Email          | Mailpit                                                                                                                                                                      | Log output                                                                                                                                                                                        |
+| Logs           | Fluent Bit → stdout aggregation / `kubectl logs`                                                                                                                             | Fluent Bit → CloudWatch Logs (7-day retention)                                                                                                                                                    |
+| Alerts         | Alertmanager → Mailpit                                                                                                                                                       | Alertmanager → SNS email                                                                                                                                                                          |
+| URLs           | `http://matinee.local`, `argocd.matinee.local`, `grafana.matinee.local`, `mailpit.matinee.local` (Windows hosts file → `192.168.56.10`); Jenkins `http://192.168.56.10:8081` | App: `https://<public-ip>/` (self-signed cert on the Gateway's HTTPS listener, HTTP → HTTPS redirect; ADR-027). Argo CD, Grafana, Prometheus: **not public**, reached through SSM port forwarding |
+| Uptime         | When the laptop is on                                                                                                                                                        | 09:00–19:00 Asia/Dhaka, Mon–Fri (EventBridge Scheduler start/stop)                                                                                                                                |
+
+k3s settings (both): bundled Traefik and ServiceLB kept (Traefik binds 80/443 on the node) with Traefik's Gateway API provider enabled, metrics-server kept (HPA), local-path storage (PROD path on the data volume), NetworkPolicy enforcement on (built in).
+
+**Gateway (ADR-034).** Traefik is the controller; routing is written with the Kubernetes Gateway API, not Ingress.
+
+| Object                          | Where                                                   | Content                                                                                                                                                                                                 |
+| ------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Traefik `HelmChartConfig`       | written by `install-k3s.sh` to the k3s manifests folder | Gateway API provider on; chart's default Gateway off; PROD: `web` → `websecure` redirect                                                                                                                |
+| `GatewayClass` `traefik`        | created by the Traefik chart                            | —                                                                                                                                                                                                       |
+| `Gateway` `matinee-gateway`     | `deploy/platform/gateway/`, namespace `platform`        | DEV: listener `http` (port 8000). PROD: `http` (8000) + `https` (8443, TLS terminate, Secret `matinee-tls`). Routes allowed from namespaces labelled `matinee.io/gateway-access: "true"`                |
+| `HTTPRoute` per exposed service | `deploy/apps/<service>/base/httproute.yaml`             | `/` → frontend, `/api/users` → user-svc, `/api/catalog` → catalog-svc, `/api/booking` → booking-svc; `PathPrefix`, no rewrite; backendRefs = stable + canary Service (weights managed by Argo Rollouts) |
+| Admin `HTTPRoute`s (DEV only)   | `deploy/platform/gateway/dev/`                          | hosts `argocd.matinee.local`, `grafana.matinee.local`, `mailpit.matinee.local`                                                                                                                          |
+
+Listener ports 8000/8443 are Traefik's entrypoint ports inside the pod; ServiceLB publishes them on the node as 80/443. `payment-svc` and `notification-svc` have no `HTTPRoute`.
+
+### 3.1 Kubernetes layout
+
+| Namespace       | Contents                                                                                                                 |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `matinee`       | frontend, user-svc, catalog-svc, booking-svc, payment-svc, notification-svc, data-generator CronJob, data-export CronJob |
+| `data`          | PostgreSQL, MongoDB, Redis, RabbitMQ (own StatefulSets, official images), backup CronJobs                                |
+| `monitoring`    | Prometheus, Alertmanager, Grafana, node-exporter, kube-state-metrics, Fluent Bit                                         |
+| `argocd`        | Argo CD (no Dex, no notifications controller, no ApplicationSet controller)                                              |
+| `argo-rollouts` | Argo Rollouts controller                                                                                                 |
+| `platform`      | `matinee-gateway` Gateway (+ `matinee-tls` in PROD), External Secrets Operator (PROD), Sealed Secrets controller (DEV)   |
+| `kube-system`   | k3s defaults (Traefik as Gateway API controller, CoreDNS, metrics-server, local-path)                                    |
+
+Workload rules: every container has CPU/memory requests and limits, liveness + readiness probes, `runAsNonRoot`, read-only root FS, dropped capabilities; namespace Pod Security Standard `restricted` for `matinee`. booking-svc and catalog-svc run 2 replicas with a PodDisruptionBudget and an HPA (CPU). Business services deploy as Argo Rollouts `Rollout` objects with a stable and a canary `Service` each (`<service>` and `<service>-canary`).
+
+Labels: `app.kubernetes.io/name`, `app.kubernetes.io/part-of: matinee`, `app.kubernetes.io/component` (`frontend` / `api` / `worker` / `database` / `queue` / `cache` / `job`), `app.kubernetes.io/version` (image tag).
+
+### 3.2 PROD on AWS
+
+```mermaid
+flowchart TB
+    user([Customer]) -->|443 / 80| sg
+    subgraph aws["AWS &lt;region&gt;"]
+      subgraph vpc["VPC trainee-&lt;id&gt;-matinee-vpc-main"]
+        subgraph pub["Public subnet trainee-&lt;id&gt;-matinee-subnet-public-a"]
+          sg["SG trainee-&lt;id&gt;-matinee-sg-app<br/>in: 80, 443 only"]
+          ec2["EC2 t3a.medium trainee-&lt;id&gt;-matinee-ec2-app-01<br/>k3s · IMDSv2 · no SSH"]
+          sg --- ec2
+        end
+        s3ep["S3 gateway endpoint"]
+      end
+      ecr[(ECR)]
+      s3[(S3: iac-state · backup · data-raw)]
+      ssm[(SSM Parameter Store)]
+      cw[(CloudWatch Logs + alarms)]
+      sns[(SNS email)]
+      sched[EventBridge Scheduler<br/>start 09:00 / stop 19:00]
+    end
+    ec2 --> ecr
+    ec2 --> s3ep --> s3
+    ec2 --> ssm
+    ec2 --> cw
+    ec2 --> sns
+    sched --> ec2
+    ec2 -->|push daily file| dbx[(Databricks Free Edition)]
+```
+
+| Item                     | Design                                                                                                                                                                 |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| VPC                      | One VPC in the assigned CIDR; one public subnet; internet gateway; route table; free S3 gateway endpoint                                                               |
+| Why public subnet        | No NAT gateway allowed, and customers must reach the app. Exposure is limited by the security group                                                                    |
+| Security group           | Inbound 80 and 443 from anywhere. No 22, no 6443. Outbound all                                                                                                         |
+| Admin access             | SSM Session Manager (shell) and SSM port forwarding (`kubectl`, Argo CD, Grafana)                                                                                      |
+| Instance                 | `t3a.medium`, Ubuntu 24.04, IMDSv2 required (hop limit 2 so pods can use the instance role), detailed monitoring off                                                   |
+| Storage                  | gp3 root 20 GB (OS, k3s, images) + gp3 data 10 GB mounted at `/mnt/data` (all PVCs) — two volumes pending confirmation that the 30 GB limit is a total, not per volume |
+| Swap                     | 2 GiB swap file; kubelet `--fail-swap-on=false`                                                                                                                        |
+| Public IP                | Auto-assigned, changes on every start. A boot script writes it to SSM `/trainee-30246/matinee/public-ip` and publishes it to SNS                                       |
+| Start/stop               | EventBridge Scheduler (`ec2:StartInstances` / `ec2:StopInstances`), Mon–Fri, Asia/Dhaka                                                                                |
+| Self-healing after start | k3s is a systemd unit; data on the data volume; readiness probes + connection retries order the startup                                                                |
+| Watchdog                 | CloudWatch alarm on `StatusCheckFailed` → auto-recover action + SNS                                                                                                    |
+| IAM                      | Every role has the 5 tags and permissions boundary `BJIT-ACADEMY-YSD6-DEVOPS-CLOUD-TRAINEES-BOUNDARY`                                                                  |
+
+IAM roles:
+
+| Role                                                | Trusted by             | Permissions                                                                                                                                                                                                                       |
+| --------------------------------------------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `trainee-30246-matinee-role-ec2` (instance profile) | EC2                    | ECR pull; SSM read `/trainee-30246/matinee/*`; CloudWatch Logs write to `/trainee-30246/matinee/*`; SNS publish to the alerts topic; S3 write to backup bucket; SSM core for Session Manager; `sts:AssumeRole` on the export role |
+| `trainee-30246-matinee-role-export`                 | role-ec2               | S3 write to `data-raw` bucket; SSM read `databricks-token` only                                                                                                                                                                   |
+| `trainee-30246-matinee-role-ci`                     | the trainee's IAM user | ECR push to the matinee repositories only                                                                                                                                                                                         |
+| `trainee-30246-matinee-role-scheduler`              | EventBridge Scheduler  | Start/stop the one instance; create snapshots of the data volume                                                                                                                                                                  |
+
+---
+
+## 4. Delivery: code to PROD
+
+```mermaid
+flowchart LR
+    dev([You]) -->|commit A: code| gh[(GitHub monorepo)]
+    gh -->|poll| j[Jenkins<br/>DEV VM]
+    j -->|lint · unit · gitleaks · Semgrep · build · Trivy| j
+    j -->|push :sha| ecr[(ECR)]
+    j -->|commit B: deploy/apps/svc/overlays/dev| gh
+    gh -->|Argo CD DEV syncs| devk[DEV k3s]
+    j -->|smoke tests| devk
+    j -->|approval input| j
+    j -->|commit C: same tag in overlays/prod| gh
+    gh -->|Argo CD PROD syncs| prodk[PROD k3s<br/>Argo Rollouts canary]
+```
+
+1. Push to a branch / PR → Jenkins runs **lint, unit tests, gitleaks, Semgrep, Docker build, Trivy** for the changed service only. Nothing is pushed.
+2. Merge to `main` → same checks, then push `…-ecr-<service>:<git-short-sha>` to ECR (tags immutable).
+3. Jenkins commits the new tag into `deploy/apps/<service>/overlays/dev/kustomization.yaml` (`deploy(dev): <service> -> <sha> refs #<ticket>`).
+4. Argo CD in DEV sees Git ≠ cluster and syncs. Jenkins waits for the rollout to be healthy, then runs smoke tests against DEV.
+5. Jenkins `input` step: **"Deploy <service> <sha> to PROD?"** → approver clicks Proceed.
+6. Jenkins commits the **same tag** into the prod overlay (`deploy(prod): …`).
+7. Argo CD in PROD syncs; Argo Rollouts runs a canary **20 % → 50 % → 100 %** with Prometheus analysis (error rate, p95 latency) between steps. For services behind the gateway it moves traffic by changing the weights in the service's `HTTPRoute` (Gateway API plugin); payment-svc and notification-svc use a replica-based canary. Failure → automatic abort and all traffic back to the stable version. Afterwards `git revert` the prod commit so Git matches.
+
+Rules:
+
+- Jenkins only builds a service when `services/<service>/**` changed; commits touching only `deploy/` trigger no build (no loop).
+- Jenkins never runs `kubectl` against PROD; PROD only changes through Git.
+- Argo CD auto-sync with self-heal and prune on; manual cluster changes are reverted. Exception: `ignoreDifferences` on `HTTPRoute` backend weights, which Argo Rollouts owns during a canary.
+- App manifests: Kustomize `base` + `overlays/{dev,prod}`. Third-party components: Helm charts referenced by Argo CD Applications with values files in the repo.
+- Jenkins itself is code: Configuration as Code (`casc.yaml`), jobs defined in the repo, run with Docker Compose on the VM. GitHub can't reach the laptop, so jobs poll SCM.
+
+---
+
+## 5. Observability
+
+| Need         | Implementation                                                                                                                                                                         |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Metrics      | Prometheus (retention 3 days) scraping every `/metrics`, node-exporter, kube-state-metrics, RabbitMQ and Redis/Postgres exporters where memory allows                                  |
+| Dashboards   | Grafana: platform overview, one per service (RED: rate, errors, duration), SLO, RabbitMQ queue depth                                                                                   |
+| Logs         | Fluent Bit → CloudWatch Logs `/trainee-30246/matinee/<service>` (7 days) in PROD                                                                                                       |
+| Alerts       | Alertmanager → SNS topic `trainee-30246-matinee-sns-alerts` (email). DEV → Mailpit                                                                                                     |
+| Watchdog     | CloudWatch alarm on EC2 status check (covers "the whole server is down", which in-cluster alerting can't report)                                                                       |
+| SLO 1        | Availability: 99.5 % of booking API requests (`/api/booking/*`) return non-5xx, measured over operating hours, 7-day window                                                            |
+| SLO 2        | Latency: 95 % of booking API requests complete in < 500 ms                                                                                                                             |
+| SLO alerts   | Multi-window burn-rate alerts (rules generated with the Sloth CLI, committed as PrometheusRule)                                                                                        |
+| Other alerts | Pod crash-looping, deployment unavailable, RabbitMQ DLQ not empty, queue depth growing, disk > 80 %, memory > 90 %, backup job failed, data export failed, certificate/rollout failure |
+
+---
+
+## 6. Reliability, backup and recovery
+
+| Item                     | Design                                                                                                                                                                                           |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Logical backups          | Daily 18:30 CronJob: `pg_dump` (each database) + `mongodump` → `s3://trainee-30246-matinee-s3-backup/{postgres,mongo}/date=YYYY-MM-DD/`; lifecycle rule deletes after 14 days                    |
+| Volume backups           | Daily 18:45 EBS snapshot of the data volume (EventBridge Scheduler); old snapshots pruned by a small Lambda (keep 7)                                                                             |
+| Not backed up            | Redis (holds are temporary by design); RabbitMQ (in-flight messages only; durable on disk)                                                                                                       |
+| Restore drills           | (1) Restore one database from S3 into the running cluster. (2) Full rebuild: `terraform destroy` → `terraform apply` → Argo CD re-syncs → restore data. Timed → RTO                              |
+| Targets (to be measured) | RPO ≤ 24 h (daily backup); RTO ≤ 30 min for full rebuild                                                                                                                                         |
+| Failure tests            | Delete app pods; kill PostgreSQL pod; stop notification-svc while bookings continue (messages wait in queue); kill RabbitMQ; reboot the instance; bad release → automatic rollback; full rebuild |
+| Known limit              | Single node: a server failure is a full outage until auto-recover or rebuild. Documented in the release declaration                                                                              |
+
+---
+
+## 7. Security
+
+| Area         | Measure                                                                                                                                                                                                                                                                                                                                             |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Secrets      | Never in Git or images. PROD: SSM Parameter Store `/trainee-30246/matinee/<name>` → External Secrets Operator → Kubernetes Secrets. DEV: Sealed Secrets (only encrypted secrets in Git). gitleaks in CI                                                                                                                                             |
+| Network      | Only 80/443 public. Kubernetes API, Argo CD, Grafana, Prometheus private. Default-deny NetworkPolicies; explicit allows (Traefik in `kube-system` → frontend/user/catalog/booking; booking → catalog, payment, Redis, RabbitMQ, Postgres; payment → Postgres; user → Postgres; catalog → MongoDB; notification → RabbitMQ; Prometheus → `/metrics`) |
+| Identity     | Per-service database logins; payment-svc reachable only from booking-svc; JWT RS256, private key only in user-svc                                                                                                                                                                                                                                   |
+| AWS          | Least-privilege roles with the boundary; no SSH (Session Manager); IMDSv2; S3 buckets private, block public access, SSE-S3 encryption                                                                                                                                                                                                               |
+| Workloads    | Non-root, read-only root FS, no privilege escalation, capabilities dropped, PSS `restricted`                                                                                                                                                                                                                                                        |
+| Supply chain | Pinned base images, Trivy image scan (fail on HIGH/CRITICAL with a fix available), Semgrep, gitleaks, immutable ECR tags, scan on push                                                                                                                                                                                                              |
+| Data privacy | Exports contain user IDs only, no names/emails/phones; card numbers never stored (last 4 only)                                                                                                                                                                                                                                                      |
+
+---
+
+## 8. Data flow (must-have 8)
+
+```mermaid
+flowchart LR
+    gen[data-generator<br/>CronJob] -->|public API| app[booking-svc / catalog-svc]
+    app --> pg[(Postgres bookings)]
+    exp[data-export CronJob<br/>17:30 Mon–Fri] -->|etl_reader, updated_at window| pg
+    exp -->|GET shows?date| cat[catalog-svc]
+    exp -->|CSV, never modified| raw[(S3 data-raw<br/>bookings/date=…<br/>shows/date=…)]
+    exp -->|Files API| vol[(Databricks UC volume)]
+    exp -->|Jobs API run-now date=…| job[Databricks job]
+    job --> bronze[bronze] --> silver[silver<br/>MERGE + checks] --> gold[gold] --> dash[AI/BI dashboard]
+    job -->|failure email| mail([Client email])
+```
+
+| Step              | Design                                                                                                                                                                                                                                   |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Generate          | `data-generator` CronJob creates users and bookings through the public API during working hours (DEV and PROD)                                                                                                                           |
+| Extract           | `data-export` CronJob, 17:30 Asia/Dhaka Mon–Fri, parameter `date`; bookings where `updated_at` falls on that date; shows of that date with capacity                                                                                      |
+| Raw               | `s3://trainee-30246-matinee-s3-data-raw/bookings/date=YYYY-MM-DD/bookings.csv` and `/shows/date=YYYY-MM-DD/shows.csv`. Never edited or deleted                                                                                           |
+| Send              | Same files uploaded to a Unity Catalog volume (`/Volumes/<catalog>/matinee/landing/...`) via the Databricks Files API, then the job is triggered with the date                                                                           |
+| Clean             | bronze (as loaded) → silver (types fixed, de-duplicated by `booking_id`, MERGE on business key)                                                                                                                                          |
+| Checks            | Not empty (or recorded reason); no duplicate `booking_id`; required fields present; no negative amounts, no future dates, status in known list; row counts and sums match the export manifest. Any failure fails the job and blocks gold |
+| Report            | gold: `daily_movie_sales` (tickets, revenue per movie), `daily_show_occupancy` (sold ÷ capacity), `daily_kpis`; AI/BI dashboard                                                                                                          |
+| Alert             | Databricks job failure notification by email (which day, which step, why); export job failure → Prometheus metric → SNS                                                                                                                  |
+| Re-run / backfill | Run with any `date`; MERGE makes it idempotent                                                                                                                                                                                           |
+| Rebuild           | Drop silver/gold and rebuild from raw (proven once)                                                                                                                                                                                      |
+| As code           | Databricks Asset Bundle in `data/databricks`, deployed with the Databricks CLI                                                                                                                                                           |
+| Secret            | Databricks token in SSM `/trainee-30246/matinee/databricks-token`                                                                                                                                                                        |
+| DEV               | Export writes to MinIO only; Databricks upload enabled in PROD (`DATABRICKS_ENABLED=true`)                                                                                                                                               |
+
+---
+
+## 9. Resource budget (PROD, ~3.6 GiB usable)
+
+| Component                                                    | Memory limit target                                                                                   |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| OS + k3s + Traefik + CoreDNS + metrics-server                | ~650 MiB                                                                                              |
+| Argo CD (trimmed) + Argo Rollouts                            | ~450 MiB                                                                                              |
+| External Secrets                                             | ~80 MiB                                                                                               |
+| PostgreSQL                                                   | 256 MiB                                                                                               |
+| MongoDB (WiredTiger cache 0.25 GB)                           | 384 MiB                                                                                               |
+| Redis                                                        | 64 MiB                                                                                                |
+| RabbitMQ (`vm_memory_high_watermark` set)                    | 256 MiB                                                                                               |
+| Services (booking ×2, catalog ×2, others ×1) + frontend      | ~450 MiB                                                                                              |
+| Prometheus + Alertmanager + Grafana + exporters + Fluent Bit | ~700 MiB                                                                                              |
+| **Total**                                                    | **~3.3 GiB** — measured in week 2; Grafana is the first cut if needed (CloudWatch dashboards instead) |
+
+## 10. Cost (estimate, ~220 running hours/month)
+
+| Item                                        | USD / month |
+| ------------------------------------------- | ----------- |
+| EC2 `t3a.medium` compute                    | ~8–10       |
+| EBS gp3 30 GB (billed while stopped)        | ~2.5–3      |
+| Public IPv4 while running                   | ~1.1        |
+| Snapshots, S3, ECR, CloudWatch, SNS, Lambda | ~1–2        |
+| **Total**                                   | **~13–16**  |
+
+Checked in Cost Explorer twice a week (filtered by tag `Owner`).
+
+---
+
+## 11. Repository layout
+
+```
+matinee/
+├── CLAUDE.md
+├── README.md
+├── docs/
+│   ├── ARCHITECTURE.md        this file
+│   ├── DECISIONS.md           decision records
+│   ├── BUILD_PLAN.md          order of work, status, open items
+│   ├── deliverables/          BRD, WBS, project plan, tech spec, runbook, recovery plan, cost report, release declaration
+│   └── runbooks/              operate / fix / rebuild procedures
+├── services/
+│   ├── frontend/
+│   ├── user-svc/
+│   ├── catalog-svc/
+│   ├── booking-svc/
+│   ├── payment-svc/
+│   └── notification-svc/
+├── tools/
+│   ├── data-generator/
+│   └── seed/                  catalog seed data
+├── data/
+│   ├── export/                daily export job
+│   └── databricks/            Asset Bundle
+├── deploy/
+│   ├── apps/<service>/{base,overlays/{dev,prod}}/   base: Rollout, Services, HTTPRoute, …
+│   ├── platform/              gateway, data stores, monitoring values, secrets, rollouts, network policies
+│   └── argocd/{dev,prod}/     app-of-apps roots
+├── infra/
+│   ├── bootstrap/             install-k3s.sh (shared DEV/PROD), Traefik HelmChartConfig
+│   ├── dev-vm/                Vagrantfile
+│   └── terraform/
+│       ├── state-bootstrap/   creates the state bucket
+│       └── prod/              network, compute, iam, storage, scheduling, monitoring
+├── ci/
+│   ├── jenkins/               docker-compose, casc.yaml, plugins
+│   └── pipelines/             shared service pipeline
+└── docker-compose.yml         local run of the whole app
+```
+
+Each service folder: source, tests, `Dockerfile`, `README.md` (what it does, endpoints, env vars, how to run/test), and its `Jenkinsfile` (thin wrapper around the shared pipeline).
+
+---
+
+## 12. Naming conventions
+
+| Thing                                         | Pattern                                                                                                                                                           | Example                                             |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| AWS resource name                             | `trainee-30246-matinee-<type>-<role>[-<nn>]`, lowercase, hyphens, < 63 chars                                                                                      | `trainee-30246-matinee-ec2-app-01`                  |
+| AWS tags (all 5, via provider `default_tags`) | `Name`, `Owner=trainee-30246`, `Project=matinee`, `Environment=prod`, `CostCenter=bjit-academy-ysd6-devops-cloud-final-project`                                   |                                                     |
+| VPC / subnet / SG                             | `-vpc-main`, `-subnet-public-a`, `-sg-app`                                                                                                                        |                                                     |
+| EBS                                           | `-ebs-root-01`, `-ebs-data-01`                                                                                                                                    |                                                     |
+| S3                                            | `-s3-iac-state`, `-s3-backup`, `-s3-data-raw`                                                                                                                     | `trainee-30246-matinee-s3-data-raw`                 |
+| ECR                                           | `-ecr-<component>` for `frontend`, `user-svc`, `catalog-svc`, `booking-svc`, `payment-svc`, `notification-svc`, `data-export`, `data-generator`                   | `trainee-30246-matinee-ecr-booking-svc`             |
+| IAM role                                      | `-role-<purpose>` (`ec2`, `export`, `ci`, `scheduler`, `snapshot-prune`)                                                                                          | `trainee-30246-matinee-role-ec2`                    |
+| SNS                                           | `-sns-alerts`                                                                                                                                                     |                                                     |
+| Scheduler                                     | `-sched-start`, `-sched-stop`, `-sched-snapshot`                                                                                                                  |                                                     |
+| Lambda                                        | `-lambda-snapshot-prune`                                                                                                                                          |                                                     |
+| Log group                                     | `/trainee-30246/matinee/<service>`                                                                                                                                | `/trainee-30246/matinee/booking-svc`                |
+| SSM parameter                                 | `/trainee-30246/matinee/<name>`                                                                                                                                   | `/trainee-30246/matinee/databricks-token`           |
+| Image tag                                     | 7-char git SHA of the source commit (immutable)                                                                                                                   | `booking-svc:a1b2c3d`                               |
+| Release tag                                   | `vMAJOR.MINOR.PATCH`; final release `v1.0.0` on 29 Dec                                                                                                            |                                                     |
+| Kubernetes objects                            | service name as resource name; namespaces per §3.1; standard `app.kubernetes.io/*` labels                                                                         |                                                     |
+| Gateway objects                               | Gateway `matinee-gateway`; HTTPRoute = service name; canary Service `<service>-canary`; TLS Secret `matinee-tls`                                                  | `booking-svc`, `booking-svc-canary`                 |
+| Git branch                                    | `<type>/<ticket>-<short-desc>` with type `feat`, `fix`, `infra`, `ci`, `deploy`, `docs`, `data`, `chore`                                                          | `feat/1234-booking-holds`                           |
+| Commit message                                | Conventional Commits + Redmine ref: `<type>(<scope>): <summary> refs #<ticket>`; scope = service or area (`booking-svc`, `infra`, `ci`, `deploy`, `data`, `docs`) | `fix(booking-svc): reject expired holds refs #1234` |
+| Env vars                                      | `UPPER_SNAKE_CASE`                                                                                                                                                | `DATABASE_URL`                                      |
+| Redmine Epic                                  | `W<n> <goal>`                                                                                                                                                     | `W2 Put the platform live in DEV and PROD`          |
+| Redmine Story / Task subject                  | Verb first, one outcome                                                                                                                                           | `Create the network from code`                      |

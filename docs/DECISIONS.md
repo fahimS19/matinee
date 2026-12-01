@@ -1,0 +1,289 @@
+# Matinee — Decision Records
+
+Format (handbook §5.1): problem, options, decision, why, consequences. Status: `Accepted`, `Proposed` (needs a check or approval), `Superseded by ADR-nnn`. Add new records at the end; never delete one — supersede it.
+
+| ADR | Title | Status |
+|---|---|---|
+| 001 | Write own application code | Accepted |
+| 002 | Languages: Go, Node.js (TypeScript), Python | Accepted |
+| 003 | REST/JSON between services, not gRPC | Accepted |
+| 004 | RabbitMQ for background work | Accepted |
+| 005 | One PostgreSQL server, one database and login per service | Accepted |
+| 006 | MongoDB for the catalog | Accepted |
+| 007 | Redis for seat holds | Accepted |
+| 008 | RS256 JWT verified locally by each service | Accepted |
+| 009 | Mock payment with idempotency key | Accepted |
+| 010 | DEV on a Vagrant + VirtualBox VM, not WSL | Accepted |
+| 011 | PROD on k3s on a single EC2 instance | Accepted |
+| 012 | One bootstrap script for DEV and PROD | Accepted |
+| 013 | Data stores as own StatefulSets with official images | Accepted |
+| 014 | PROD network: one public subnet, no NAT, admin via SSM | Accepted |
+| 015 | Jenkins for CI, inside the DEV VM | Accepted |
+| 016 | GitOps with Argo CD; Jenkins writes image tags to Git | Accepted |
+| 017 | Argo Rollouts canary with automatic rollback | Accepted |
+| 018 | Kustomize for own apps, Helm for third-party components | Accepted |
+| 019 | One registry (ECR), immutable tags, promote the same image | Accepted |
+| 020 | Secrets: SSM + External Secrets (PROD), Sealed Secrets (DEV) | Accepted |
+| 021 | Observability: Prometheus stack + Fluent Bit → CloudWatch | Accepted |
+| 022 | Alerts by SNS email; CloudWatch watchdog for the server | Accepted |
+| 023 | Backups: logical dumps to S3 + EBS snapshots | Accepted |
+| 024 | Scheduled start/stop with EventBridge Scheduler | Accepted |
+| 025 | Data flow: export job → S3 raw → Databricks (push) | Accepted |
+| 026 | Data generator drives the public API | Accepted |
+| 027 | TLS with a self-signed certificate on the Gateway | Accepted |
+| 028 | Monorepo, trunk-based branching, Conventional Commits | Accepted |
+| 029 | Terraform with S3 remote state and native locking | Accepted |
+| 030 | Admin UIs private, reached by SSM port forwarding | Accepted |
+| 031 | Per-workload AWS access on k3s | Proposed |
+| 032 | AWS region | Proposed |
+| 033 | Two EBS volumes (root 20 GB + data 10 GB) | Proposed |
+| 034 | Gateway: Traefik controller with the Kubernetes Gateway API | Accepted |
+
+---
+
+## ADR-001 Write own application code
+- **Problem:** Need a cinema booking app with ≥ 4 services, ≥ 2 data stores, sync + async communication, > 1 language — and every line must be explainable.
+- **Options:** Open-source project; own code (AI-assisted); mix.
+- **Decision:** Own code, minimal features.
+- **Why:** Open-source cinema apps rarely match the required shape and are hard to explain line by line. Own code fixes languages, stores and contracts to the platform's needs. Features earn no marks.
+- **Consequences:** Week 1 time goes into writing the app; scope must stay tiny (browse, hold, pay, ticket).
+
+## ADR-002 Languages: Go, Node.js (TypeScript), Python
+- **Problem:** Handbook requires more than one language.
+- **Options:** Java/Spring; Go; Node.js; Python; .NET.
+- **Decision:** Go for user-svc and booking-svc; Node.js 24 LTS + TypeScript (Fastify) for catalog-svc; Python 3.14 (FastAPI) for payment-svc and notification-svc; React for the frontend.
+- **Why:** Small images and low memory (Go), familiar to the engineer (JS, Python), good client libraries for Postgres, MongoDB, Redis, RabbitMQ in all three. Java was rejected for memory on a 4 GiB node.
+- **Consequences:** Three toolchains in CI (lint/test per language). Go is being learned during the project.
+
+## ADR-003 REST/JSON between services, not gRPC
+- **Problem:** booking-svc must call catalog-svc and payment-svc directly.
+- **Options:** REST/JSON; gRPC.
+- **Decision:** REST/JSON over HTTP.
+- **Why:** No code generation across three languages, debuggable with `curl`, routable by Traefik, enough for the traffic.
+- **Consequences:** No schema enforcement by the transport; contracts are documented in ARCHITECTURE.md §2.4 and covered by tests.
+
+## ADR-004 RabbitMQ for background work
+- **Problem:** Sending the e-ticket must not block or fail the booking.
+- **Options:** Kafka; NATS JetStream; RabbitMQ; Redis Streams.
+- **Decision:** RabbitMQ: topic exchange `matinee.events`, durable queue, persistent messages, publisher confirms, manual acks, dead-letter queue, memory watermark.
+- **Why:** Widely used, well documented, right fit for task queues. Kafka needs ~1 GiB+ RAM for a few messages a minute. NATS is lighter but less familiar.
+- **Consequences:** ~150–250 MiB RAM on PROD. Notification processing must be idempotent (by `eventId`).
+
+## ADR-005 One PostgreSQL server, one database and login per service
+- **Problem:** user, booking and payment need relational storage; each must own its data; RDS is not allowed and RAM is scarce.
+- **Options:** One server per service; one server with separate databases and logins; shared schema.
+- **Decision:** One PostgreSQL server; databases `users`, `bookings`, `payments`; logins `user_svc`, `booking_svc`, `payment_svc`, each limited to its own database; read-only `etl_reader` for the export.
+- **Why:** Ownership is enforced by credentials while running one process instead of three.
+- **Consequences:** The server is a shared failure point (documented). Splitting later is a config change.
+
+## ADR-006 MongoDB for the catalog
+- **Problem:** Second kind of data store required; catalog data is document-shaped (movies with genres, nested metadata).
+- **Options:** Keep everything in PostgreSQL; MongoDB.
+- **Decision:** MongoDB for movies, halls and shows.
+- **Why:** Natural fit for flexible movie metadata; satisfies "at least two different ways of storing data".
+- **Consequences:** Separate backup tool (`mongodump`); WiredTiger cache capped to save RAM.
+
+## ADR-007 Redis for seat holds
+- **Problem:** Two customers can pick the same seat while one is still paying.
+- **Options:** Hold rows in PostgreSQL with expiry + cleanup job; Redis keys with TTL.
+- **Decision:** Redis `SET seat:{showId}:{seatId} <holdId> NX EX 300`; `UNIQUE(show_id, seat_id)` in PostgreSQL as the final guard.
+- **Why:** Atomic "only if free" and automatic expiry in one command, sub-millisecond, no cleanup code.
+- **Consequences:** Holds are lost if Redis restarts (acceptable: customer re-selects). Redis is not backed up.
+
+## ADR-008 RS256 JWT verified locally by each service
+- **Problem:** Services must know who the caller is without calling user-svc on every request.
+- **Options:** Session lookup in user-svc; HS256 shared secret; RS256 key pair.
+- **Decision:** user-svc signs RS256 tokens (60 min); other services verify the signature with the public key.
+- **Why:** No per-request dependency on user-svc; only user-svc can mint tokens; the public key is not secret.
+- **Consequences:** No server-side logout before expiry. Key rotation = new key pair + redeploy.
+
+## ADR-009 Mock payment with idempotency key
+- **Problem:** Payments are required for the flow but integrations are out of scope (instructor guidance).
+- **Options:** Real sandbox gateway; mock service.
+- **Decision:** payment-svc approves every card except `4000000000000002`; `idempotency_key` (= booking ID) is UNIQUE; a repeated key returns the stored result. Only the last 4 digits are stored.
+- **Why:** Gives a real service boundary, a failure path for demos, and safe retries, with no external dependency.
+- **Consequences:** No real money flow; documented as a mock.
+
+## ADR-010 DEV on a Vagrant + VirtualBox VM, not WSL
+- **Problem:** Must-have 1 requires DEV on a virtual machine on the laptop; must-have 2 requires rebuild from code.
+- **Options:** WSL2; Vagrant + VirtualBox; Vagrant + Hyper-V; Multipass.
+- **Decision:** Vagrant + VirtualBox, Ubuntu 24.04, 4 vCPU, 10 GiB, private IP `192.168.56.10`.
+- **Why:** Clearly a VM; `vagrant destroy -f && vagrant up` rebuilds it from the repo; fixed IP; resources defined in code; mirrors the PROD Ubuntu host. WSL has networking/systemd/iptables quirks PROD doesn't have.
+- **Consequences:** Hyper-V is active (WSL2), so VirtualBox runs through it and is slower; verified on the first DEV day. Fallback: Vagrant Hyper-V provider.
+
+## ADR-011 PROD on k3s on a single EC2 instance
+- **Problem:** Kubernetes required in PROD; EKS, load balancers and more than one server are not allowed; 4 GiB RAM.
+- **Options:** EKS (not allowed); kubeadm; MicroK8s; k3s.
+- **Decision:** k3s single node on `t3a.medium`.
+- **Why:** Certified Kubernetes with the lowest overhead; bundled Traefik, ServiceLB, local-path storage, metrics-server and NetworkPolicy enforcement.
+- **Consequences:** Single point of failure (documented, mitigated by auto-recover and fast rebuild). Memory budget is tight (ARCHITECTURE.md §9).
+
+## ADR-012 One bootstrap script for DEV and PROD
+- **Problem:** DEV and PROD should be built the same way.
+- **Options:** Separate scripts; Ansible; one shell script.
+- **Decision:** `infra/bootstrap/install-k3s.sh` is run by the Vagrant provisioner and by EC2 user-data, with environment-specific variables.
+- **Why:** Same k3s version and flags in both environments; one thing to explain and test.
+- **Consequences:** The script must be idempotent and parameterised.
+
+## ADR-013 Data stores as own StatefulSets with official images
+- **Problem:** PostgreSQL, MongoDB, Redis and RabbitMQ must run in the cluster (no managed services allowed).
+- **Options:** Bitnami Helm charts; operators (CloudNativePG, MongoDB operator); own manifests with official images.
+- **Decision:** Own StatefulSet manifests using official images with pinned tags.
+- **Why:** Fully explainable, lowest memory, no operator overhead, avoids Bitnami's image distribution changes.
+- **Consequences:** Backups, init (databases, logins) and upgrades are scripted by us.
+
+## ADR-014 PROD network: one public subnet, no NAT, admin via SSM
+- **Problem:** No NAT gateway, load balancer or Elastic IP; customers must reach the app; nothing else should be public.
+- **Options:** Private subnet + NAT instance; public subnet with tight security group.
+- **Decision:** One public subnet; SG inbound 80/443 only; no SSH, no 6443; SSM Session Manager and port forwarding for admin; free S3 gateway endpoint; IMDSv2.
+- **Why:** The instance needs internet egress and must serve customers; a NAT instance would add cost and a second server, which is not allowed.
+- **Consequences:** Public IP changes on every start (published to SSM + SNS). Exposure is controlled by SG + NetworkPolicies.
+
+## ADR-015 Jenkins for CI, inside the DEV VM
+- **Problem:** Need a CI server; the engineer knows Jenkins; the PROD server can't host it (one server, 4 GiB).
+- **Options:** GitHub Actions; Jenkins on the laptop; Jenkins on the PROD server.
+- **Decision:** Jenkins in Docker (Compose) on the DEV VM, outside k3s, configured as code (JCasC), polling GitHub.
+- **Why:** Known tool; a broken cluster doesn't break CI; no inbound webhooks to the laptop needed.
+- **Consequences:** CI runs only when the laptop is on. Jenkins needs AWS credentials to push to ECR: the engineer's key in the Jenkins credential store, used only to assume `role-ci` (ECR push only).
+
+## ADR-016 GitOps with Argo CD; Jenkins writes image tags to Git
+- **Problem:** Deploy to DEV and PROD without exposing the PROD Kubernetes API and with full traceability.
+- **Options:** Jenkins `kubectl apply`/`helm upgrade` (push); Argo CD or Flux (pull).
+- **Decision:** Argo CD in each cluster (trimmed install) syncs `deploy/` from Git with auto-sync, self-heal and prune. Jenkins promotes by committing the new image tag to the env overlay.
+- **Why:** PROD never needs inbound admin access; every deployment is a Git commit; rollback = `git revert`; manual drift is reverted. Argo CD's UI helps operation and demos. Flux was lighter but has no built-in UI.
+- **Consequences:** Jenkins needs push access to the repo (deploy key / bot token). Pipelines ignore deploy-only commits.
+
+## ADR-017 Argo Rollouts canary with automatic rollback
+- **Problem:** A bad release must be rolled back without downtime.
+- **Options:** Plain Deployment rolling update + manual rollback; Argo Rollouts; Flagger.
+- **Decision:** Argo Rollouts canary 20 % → 50 % → 100 % with Prometheus analysis (error rate, p95 latency); abort on failure. Services behind the gateway (frontend, user-svc, catalog-svc, booking-svc) split traffic by changing the weights on their Gateway API `HTTPRoute` through the Argo Rollouts Gateway API plugin (ADR-034). Internal services (payment-svc, notification-svc) use a replica-based canary (no traffic router).
+- **Why:** Automatic, metric-driven rollback; integrates with Argo CD; exact traffic percentages instead of pod-count approximations.
+- **Consequences:** Business services use `Rollout` instead of `Deployment`, with a stable and a canary `Service` each; analysis templates must be maintained; Argo CD must ignore the `HTTPRoute` backend weights that Rollouts changes (`ignoreDifferences`), otherwise self-heal fights the canary.
+
+## ADR-018 Kustomize for own apps, Helm for third-party components
+- **Problem:** Need per-environment configuration and a simple way for Jenkins to change one image tag.
+- **Options:** Helm everywhere; Kustomize everywhere; mix.
+- **Decision:** Kustomize `base` + `overlays/{dev,prod}` per service; Jenkins uses `kustomize edit set image`. Third-party (Argo CD, Argo Rollouts, kube-prometheus-stack, External Secrets, Sealed Secrets, Fluent Bit) via Helm charts with values in the repo.
+- **Why:** Plain YAML for our apps is easy to read and diff; Helm is how third-party tools are distributed.
+- **Consequences:** Two templating styles to know.
+
+## ADR-019 One registry (ECR), immutable tags, promote the same image
+- **Problem:** PROD must run exactly the build that passed DEV.
+- **Options:** Rebuild per environment; separate registries; one registry with immutable tags.
+- **Decision:** All images in ECR with tag immutability and scan on push; tag = 7-char git SHA; DEV and PROD reference the same tag. DEV pulls with a short-lived ECR token refreshed by a Jenkins job.
+- **Why:** Same tag in an immutable repo = same bytes; no rebuild drift.
+- **Consequences:** DEV depends on ECR (internet) for pulls.
+
+## ADR-020 Secrets: SSM + External Secrets (PROD), Sealed Secrets (DEV)
+- **Problem:** No secrets in code or images; AWS guideline says Parameter Store for secrets.
+- **Options:** Plain Kubernetes Secrets; SOPS; Sealed Secrets; External Secrets + SSM.
+- **Decision:** PROD: SSM Parameter Store (SecureString) → External Secrets Operator using the instance role. DEV: Sealed Secrets (encrypted in Git).
+- **Why:** PROD secrets live in AWS, outside Git, auditable; DEV has no AWS identity in-cluster, and Sealed Secrets works natively with Argo CD.
+- **Consequences:** Two mechanisms; the secret names and keys are identical in both environments so apps don't notice.
+
+## ADR-021 Observability: Prometheus stack + Fluent Bit → CloudWatch
+- **Problem:** See every service's health, measure an SLO, keep logs — within ~700 MiB.
+- **Options:** kube-prometheus-stack + Loki; Prometheus + CloudWatch Logs; CloudWatch only.
+- **Decision:** kube-prometheus-stack trimmed (3-day retention), Grafana, Alertmanager; Fluent Bit → CloudWatch Logs (7 days) in PROD; SLO rules generated with Sloth CLI.
+- **Why:** Prometheus is needed for canary analysis and SLOs; shipping logs off the node saves RAM and survives node loss; 7-day retention matches the AWS guideline.
+- **Consequences:** Logs searched in CloudWatch, metrics in Grafana.
+
+## ADR-022 Alerts by SNS email; CloudWatch watchdog for the server
+- **Problem:** Alerts must reach a person; no paid third-party services; in-cluster alerting dies with the node.
+- **Options:** Slack/Discord webhooks; SMTP; SNS.
+- **Decision:** Alertmanager SNS receiver (instance role) → email. CloudWatch alarm on EC2 status checks with auto-recover → same topic. DEV → Mailpit.
+- **Why:** SNS is an allowed AWS service; the CloudWatch alarm covers the "whole server down" case.
+- **Consequences:** Email subscription must be confirmed once per rebuild.
+
+## ADR-023 Backups: logical dumps to S3 + EBS snapshots
+- **Problem:** Prove restore; state RPO/RTO; no managed database backups available.
+- **Options:** Velero; logical dumps; volume snapshots.
+- **Decision:** Daily `pg_dump` + `mongodump` to the backup bucket (14-day lifecycle) before shutdown, plus daily EBS snapshot of the data volume (keep 7, pruned by Lambda).
+- **Why:** Logical dumps restore anywhere (including a rebuilt instance); snapshots give a fast whole-volume restore. Velero adds memory and complexity.
+- **Consequences:** RPO up to 24 h; documented in the recovery plan.
+
+## ADR-024 Scheduled start/stop with EventBridge Scheduler
+- **Problem:** Server must stop every evening and start every working day, automatically.
+- **Options:** Lambda + EventBridge rule; EventBridge Scheduler universal targets.
+- **Decision:** EventBridge Scheduler: start 09:00, stop 19:00 Asia/Dhaka, Mon–Fri, via `role-scheduler`.
+- **Why:** No code to maintain; time zone support built in.
+- **Consequences:** Public IP changes each start (ADR-014); scheduled jobs (backup, export) run before 19:00.
+
+## ADR-025 Data flow: export job → S3 raw → Databricks (push)
+- **Problem:** Must-have 8 with Databricks Free Edition, which can't pull from S3.
+- **Options:** In-cluster ETL; Databricks pulling S3 (not possible); push from the platform.
+- **Decision:** `data-export` CronJob at 17:30: incremental bookings (by `updated_at`) + shows with capacity → CSV in `s3://…-s3-data-raw/<entity>/date=YYYY-MM-DD/` → Databricks volume → `run-now` with the date. Bronze → silver (MERGE, checks) → gold → AI/BI dashboard. Asset Bundle as code. Runs from PROD; DEV writes to MinIO only.
+- **Why:** Follows the data guideline; raw kept immutably; date parameter enables safe re-runs and backfills.
+- **Consequences:** Depends on Free Edition quotas; path tested in week 1.
+
+## ADR-026 Data generator drives the public API
+- **Problem:** No real customers; reports need daily data.
+- **Options:** Insert rows directly into databases; call the public API.
+- **Decision:** `data-generator` CronJob registers users and makes holds and bookings through the gateway during working hours.
+- **Why:** Realistic data and continuous end-to-end traffic that also exercises metrics, SLOs and the queue.
+- **Consequences:** Generator traffic must be distinguishable in metrics (user agent `matinee-data-generator`).
+
+## ADR-027 TLS with Traefik's default self-signed certificate
+- **Problem:** No domain or certificate budget; public IP changes daily.
+- **Options:** Plain HTTP; cert-manager self-signed issuer; Traefik default certificate; self-signed certificate created at bootstrap; free DNS-based certificates (third-party, not allowed).
+- **Decision:** PROD: the Gateway's HTTPS listener references a self-signed certificate Secret `matinee-tls` (namespace `platform`) that `install-k3s.sh` generates with `openssl` on the node; HTTP → HTTPS redirect at Traefik's `web` entrypoint. DEV: plain HTTP. Traefik's built-in default certificate is not usable because a Gateway API HTTPS listener must reference a certificate.
+- **Why:** Encrypts traffic with zero extra components; the private key never exists in Git.
+- **Consequences:** Browser warning; documented as a known issue. A rebuild generates a new certificate.
+
+## ADR-028 Monorepo, trunk-based branching, Conventional Commits
+- **Problem:** Handbook requires one private repository and traceability to Redmine.
+- **Options:** Repo per service (not allowed); monorepo with GitFlow; monorepo trunk-based.
+- **Decision:** Monorepo; short-lived branches `<type>/<ticket>-<desc>` merged to `main` via PR; commits `<type>(<scope>): <summary> refs #<ticket>`; no force push or history rewrite; release tags `vX.Y.Z`.
+- **Why:** Simple for one engineer; every change traceable to a ticket; matches the per-service CI filter.
+- **Consequences:** Path-based change detection in Jenkins.
+
+## ADR-029 Terraform with S3 remote state and native locking
+- **Problem:** PROD infrastructure as code, rebuildable by someone else.
+- **Options:** CloudFormation; Terraform local state; Terraform S3 state.
+- **Decision:** Terraform; `state-bootstrap` stack creates `trainee-30246-matinee-s3-iac-state` (versioned, encrypted); `prod` stack uses the S3 backend with `use_lockfile = true`; provider `default_tags` sets the 5 tags.
+- **Why:** Industry standard; state survives laptop loss; native S3 locking needs no DynamoDB.
+- **Consequences:** State bucket is created by a tiny stack with local state first.
+
+## ADR-030 Admin UIs private, reached by SSM port forwarding
+- **Problem:** Argo CD, Grafana and Prometheus must not be public in PROD.
+- **Options:** Public with login; IP allow-list; SSM port forwarding.
+- **Decision:** No ingress for admin UIs in PROD; access via `aws ssm start-session` port forwarding to the node.
+- **Why:** Nothing public that doesn't need to be; no extra ports.
+- **Consequences:** Demo needs a prepared port-forward command (in the runbook).
+
+## ADR-031 Per-workload AWS access on k3s — Proposed
+- **Problem:** k3s has no IRSA/Pod Identity; the data guideline wants the export job to have its own role.
+- **Options:** Instance role for everything; instance role + `sts:AssumeRole` into `role-export` for the export job; self-hosted IRSA (OIDC discovery in S3).
+- **Decision (proposed):** Minimal instance role; export job assumes `role-export` (S3 data-raw write + Databricks token read only). Self-hosted IRSA is a stretch goal.
+- **Why:** Keeps least privilege without extra components.
+- **Consequences:** Any pod that can reach IMDS could assume the role; mitigated by NetworkPolicy egress rules. Verify the boundary allows `sts:AssumeRole` between own roles.
+
+## ADR-032 AWS region — Proposed
+- **Problem:** One region for everything.
+- **Options:** ap-southeast-1 (Singapore, lowest latency from Bangladesh); ap-south-1 (Mumbai, slightly cheaper).
+- **Decision:** Pending.
+- **Consequences:** Set once as a Terraform variable.
+
+## ADR-033 Two EBS volumes (root 20 GB + data 10 GB) — Proposed
+- **Problem:** Data should survive OS rebuilds and be snapshot separately; limit is gp3 up to 30 GB.
+- **Options:** One 30 GB root; root 20 GB + data 10 GB.
+- **Decision (proposed):** Two volumes, if the guideline's 30 GB is a total and a second volume is permitted.
+- **Consequences:** Confirm with the trainer; fall back to one 30 GB root volume and logical backups only.
+
+## ADR-034 Gateway: Traefik controller with the Kubernetes Gateway API
+- **Problem:** The handbook wants one gateway in front of every service. Kubernetes has two ways to write routing rules: the Ingress API (frozen, no new features; the popular ingress-nginx controller is retired) and the Gateway API (its official successor). The canary (ADR-017) needs exact traffic weights.
+- **Options:** Traefik + Ingress; Traefik + Traefik `IngressRoute` CRDs (vendor-specific); Traefik + Gateway API; install another controller (NGINX Gateway Fabric, Envoy Gateway, Istio).
+- **Decision:** Keep the Traefik bundled with k3s as the controller and write all routing with the Gateway API (standard channel, `gateway.networking.k8s.io/v1`):
+  - Traefik's Gateway API provider is enabled through a k3s `HelmChartConfig` written by `install-k3s.sh`; the chart's own default Gateway is disabled; GatewayClass `traefik`.
+  - One `Gateway` `matinee-gateway` in namespace `platform`, kept in Git. DEV: HTTP listener only. PROD: HTTP + HTTPS listeners (ADR-027). Routes are accepted only from namespaces labelled `matinee.io/gateway-access: "true"`.
+  - One `HTTPRoute` per exposed service, stored with the service (`deploy/apps/<service>/base/httproute.yaml`): `/` → frontend, `/api/users` → user-svc, `/api/catalog` → catalog-svc, `/api/booking` → booking-svc. `PathPrefix` matches, no path rewriting (ARCHITECTURE.md §2.2).
+  - DEV admin UIs (Argo CD, Grafana, Mailpit) get host-based `HTTPRoute`s; PROD admin UIs get none (ADR-030).
+  - Argo Rollouts uses the `argoproj-labs/gatewayAPI` traffic-router plugin (pinned version and checksum) to set the canary weights on the `HTTPRoute`.
+  - Local `docker compose`: no Kubernetes, so the gateway is a Traefik container (same version) with file-provider routes that mirror the `HTTPRoute`s.
+- **Why:** Gateway API is the Kubernetes standard going forward and portable across controllers; weighted `backendRefs` give the canary exact percentages; no extra controller to install or feed with RAM, since Traefik already ships with k3s.
+- **Consequences:**
+  - Gateway listener ports must match Traefik's entrypoint ports (`8000` for `web`, `8443` for `websecure`); ServiceLB exposes them on the node as 80/443.
+  - The Gateway API CRDs must be present (check whether the k3s Traefik CRD chart already includes them; otherwise install the pinned standard-channel CRDs from the bootstrap script).
+  - Argo CD `ignoreDifferences` on `HTTPRoute` backend weights (ADR-017).
+  - The Argo Rollouts controller needs RBAC to update `HTTPRoute`s, and downloads the plugin binary on start, so the version and checksum are pinned in its config.
+  - Fewer copy-paste examples online than for Ingress; versions recorded in the Technical Specification.
