@@ -1,15 +1,16 @@
 """Small HTTP server for /healthz, /readyz and /metrics.
 
-notification-svc is a worker: its real job (consuming RabbitMQ messages, added
-later) blocks the main thread. Kubernetes probes and Prometheus still need these
-three paths, so Python's built-in HTTP server answers them from a background
-thread. No web framework is needed for three fixed paths.
+notification-svc is a worker: its real job (consuming RabbitMQ messages) blocks
+the main thread. Kubernetes probes and Prometheus still need these three paths,
+so Python's built-in HTTP server answers them from a background thread. No web
+framework is needed for three fixed paths.
 """
 
 import json
 import logging
 import time
 import uuid
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
@@ -23,11 +24,19 @@ logger = logging.getLogger("notification_svc")
 
 
 class HealthServer(ThreadingHTTPServer):
-    """ThreadingHTTPServer that also carries the metrics, so the handler can reach them."""
+    """ThreadingHTTPServer that also carries the metrics and the readiness check,
+    so the handler can reach them."""
 
-    def __init__(self, host: str, port: int, metrics: Metrics) -> None:
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        metrics: Metrics,
+        is_ready: Callable[[], bool] = lambda: True,
+    ) -> None:
         super().__init__((host, port), HealthHandler)
         self.metrics = metrics
+        self.is_ready = is_ready  # the consumer's "connected and consuming" flag
 
 
 class HealthHandler(BaseHTTPRequestHandler):
@@ -40,10 +49,13 @@ class HealthHandler(BaseHTTPRequestHandler):
             request_id = str(uuid.uuid4())
         path = self.path.split("?", 1)[0]
 
-        if path in ("/healthz", "/readyz"):
-            # /readyz will check RabbitMQ once the consumer exists.
+        if path == "/healthz" or (path == "/readyz" and self.server.is_ready()):
             route, status = path, 200
             content_type, body = "application/json", json.dumps({"status": "ok"}).encode()
+        elif path == "/readyz":
+            route, status = path, 503
+            error = {"error": {"code": "NOT_READY", "message": "not consuming from RabbitMQ"}}
+            content_type, body = "application/json", json.dumps(error).encode()
         elif path == "/metrics":
             route, status = path, 200
             content_type, body = CONTENT_TYPE_LATEST, generate_latest(self.server.metrics.registry)

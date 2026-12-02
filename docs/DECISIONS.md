@@ -228,7 +228,7 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 - **Why:** Realistic data and continuous end-to-end traffic that also exercises metrics, SLOs and the queue.
 - **Consequences:** Generator traffic must be distinguishable in metrics (user agent `matinee-data-generator`).
 
-## ADR-027 TLS with Traefik's default self-signed certificate
+## ADR-027 TLS with a self-signed certificate on the Gateway
 - **Problem:** No domain or certificate budget; public IP changes daily.
 - **Options:** Plain HTTP; cert-manager self-signed issuer; Traefik default certificate; self-signed certificate created at bootstrap; free DNS-based certificates (third-party, not allowed).
 - **Decision:** PROD: the Gateway's HTTPS listener references a self-signed certificate Secret `matinee-tls` (namespace `platform`) that `install-k3s.sh` generates with `openssl` on the node; HTTP → HTTPS redirect at Traefik's `web` entrypoint. DEV: plain HTTP. Traefik's built-in default certificate is not usable because a Gateway API HTTPS listener must reference a certificate.
@@ -345,3 +345,23 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 - **Consequences:**
   - Any Jenkins branch filter must match `*/RM-*`.
   - Existing Go checkouts need their files rewritten with LF once (`gofmt -w .` in each Go service); the content does not change.
+
+## ADR-040 notification-svc: quorum queue with delivery limit, reject-based retry, in-memory dedupe
+- **Problem:** ADR-004 asks for manual acks, a DLQ on repeated failure and idempotency by `eventId`. Three details were open: how to count failed attempts, how to retry, and where to remember handled ids, with no database for notification-svc (§2.1, stateless).
+- **Options:**
+  - Counting: a classic queue plus a retry counter in a message header (re-publish on each failure); a quorum queue with `x-delivery-limit`.
+  - Retry answer: `basic.nack` with requeue; `basic.reject` with requeue.
+  - Dedupe store: Redis or a table; an in-memory set.
+- **Decision:**
+  - `notification.booking-confirmed` is a **quorum** queue with `x-dead-letter-exchange: matinee.dlx` and `x-delivery-limit: 5`; DLX `matinee.dlx` (durable topic) → `notification.booking-confirmed.dlq`. notification-svc declares all of it at every (re)connect.
+  - Invalid message → `basic.reject` without requeue (DLQ at once). Send failure → wait 2 s, `basic.reject` **with requeue**; after 6 attempts RabbitMQ dead-letters it (reason `delivery_limit`).
+  - Dedupe: the last 10 000 handled `eventId`s in memory, added only after a successful send.
+- **Why:**
+  - RabbitMQ counts deliveries itself, so no re-publish code and no header bookkeeping. Quorum queues are RabbitMQ's recommended durable queue type.
+  - Since RabbitMQ 4.3, `basic.nack` with requeue no longer counts towards the delivery limit (only `basic.reject`, `modified` with `delivery-failed` and connection loss do). With `nack` a message that can never be sent would loop forever; the integration test caught this and now proves 6 attempts.
+  - A restart is rare, and a lost dedupe set means at most one extra email, which at-least-once delivery (ADR-038) already allows. No new data store for the worker.
+- **Consequences:**
+  - A hand-made classic queue with the same name makes the declaration fail (`PRECONDITION_FAILED`) until it is deleted. The booking-svc README no longer recommends binding by hand.
+  - Messages in the DLQ stay there until someone moves or re-publishes them; the "DLQ not empty" alert (§5) covers this.
+  - The queue only exists after notification-svc first connects; events published before that are dropped by the exchange. Fixed in Phase 2 by a RabbitMQ definitions file loaded at broker start.
+  - A quorum queue uses a bit more memory and disk than a classic one; negligible at a few messages a minute.

@@ -43,3 +43,6 @@ def setup_logging(level: str) -> None:
     root = logging.getLogger()
     root.handlers = [handler]
     root.setLevel(_LEVELS.get(level.lower(), logging.INFO))
+    # pika logs every connection step at INFO; our own "consuming" and
+    # "rabbitmq unavailable" lines already say what matters.
+    logging.getLogger("pika").setLevel(logging.WARNING)

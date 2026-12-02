@@ -100,7 +100,7 @@ The service stops at startup (exit 1) if a required variable is unset, the key f
 ## Known limitations
 
 - **Payment may have succeeded although the booking failed (503).** If payment-svc approved the payment but both answers were lost (timeout, then the retry also failed), the booking is `FAILED` and the customer sees `503`. payment-svc has stored that payment under `idempotencyKey = bookingId`, so it can be found (`payments.booking_id`) and refunded by hand. booking-svc logs `payment may have succeeded` with the `booking_id`. A reconciliation job is out of scope.
-- **Events need a bound queue.** The exchange drops a message that no queue is bound to, even though the publish is confirmed. notification-svc declares and binds `notification.booking-confirmed` at its start, so this only matters before notification-svc has run once. The walkthrough below binds the queue by hand.
+- **Events need a bound queue.** The exchange drops a message that no queue is bound to, even though the publish is confirmed. notification-svc declares and binds `notification.booking-confirmed` at its start, so this only matters before notification-svc has run once (fix planned: RabbitMQ definitions file in Phase 2).
 - **At-least-once events:** consumers must deduplicate by `eventId`.
 - **Hold vs. seat key expiry:** both expire after 300 s. A booking checks that every seat key still carries the hold's id, and `UNIQUE(show_id, seat_id)` is the final guard.
 
@@ -188,7 +188,7 @@ $show | Select-Object id, movieTitle, startsAt, priceCents
 $map = Invoke-RestMethod "$B/shows/$($show.id)/seats"
 $map.seats | Group-Object state | Select-Object Name, Count      # all AVAILABLE
 ```
-Before booking, bind a queue so the event has somewhere to go. This is what notification-svc will do itself (`%2F` is the default vhost `/`):
+Before booking, the event needs a queue to go to. **Now that notification-svc exists, start it instead** (services/notification-svc/README.md, "Run with booking-svc"): it creates `notification.booking-confirmed` as a quorum queue with a DLQ. The manual binding below creates a *classic* queue, which then blocks notification-svc (`PRECONDITION_FAILED`) until it is deleted; use it only to look at raw events without notification-svc (`%2F` is the default vhost `/`):
 ```powershell
 $mq = @{ Authorization = "Basic " + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("matinee:$($env:RABBITMQ_PASSWORD)")) }
 Invoke-RestMethod -Method Put http://localhost:15672/api/queues/%2F/notification.booking-confirmed -Headers $mq -ContentType application/json -Body '{"durable":true}'
