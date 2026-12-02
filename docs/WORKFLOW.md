@@ -170,6 +170,11 @@ Ports when several services run together on the laptop:
 | booking-svc | 8084 | `matinee-bookings-pg` (5434), `matinee-redis` (6379), `matinee-rabbitmq` (5672, UI 15672) |
 | notification-svc | 8085 | `matinee-mailpit` (SMTP 1025, UI 8025); uses `matinee-rabbitmq` |
 
+| frontend (dev server) | 5173 | —; proxies `/api/users`, `/api/catalog`, `/api/booking` to 8081 / 8082 / 8084 |
+| data-generator | — (client, runs once) | —; `BASE_URL=http://localhost:5173` |
+
+data-generator needs everything above running (it drives the same API the browser does). From `tools/data-generator`: `$env:BASE_URL = "http://localhost:5173"; .\.venv\Scripts\python.exe -m data_generator`. It prints one JSON line per action and a `summary` line, then exits (`0`, or `1` if more than half the attempts got 5xx / no answer). Its README has the walkthrough.
+
 Each README's commands default to 8080; set `$env:PORT` first. Remove everything afterwards: `docker rm -f matinee-users-pg matinee-payments-pg matinee-bookings-pg matinee-catalog-mongo matinee-redis matinee-rabbitmq matinee-mailpit`.
 
 **Windows PowerShell 5.1 gotchas** (these are in the READMEs, worth knowing):

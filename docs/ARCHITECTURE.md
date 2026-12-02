@@ -36,7 +36,7 @@ Supporting code (not business services):
 
 | Component              | Purpose                                                                               | Language     |
 | ---------------------- | ------------------------------------------------------------------------------------- | ------------ |
-| `tools/data-generator` | Creates realistic daily activity through the public API (register, browse, hold, pay) | Python       |
+| `tools/data-generator` | Creates realistic daily activity through the public API (register, browse, hold, pay / decline / abandon); runs once and exits | Python 3.14, standard library only |
 | `data/export`          | Daily incremental export → S3 raw → Databricks volume → trigger Databricks job        | Python       |
 | `data/databricks`      | Databricks Asset Bundle: jobs, bronze/silver/gold tables, data checks, dashboard      | Python / SQL |
 
@@ -455,7 +455,7 @@ flowchart LR
 
 | Step              | Design                                                                                                                                                                                                                                   |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Generate          | `data-generator` CronJob creates users and bookings through the public API during working hours (DEV and PROD)                                                                                                                           |
+| Generate          | `data-generator` CronJob creates users and bookings through the public API during working hours (DEV and PROD). `User-Agent: matinee-data-generator/<version>` + fresh `X-Request-ID` on every call (ADR-026). Outcomes: mostly `CONFIRMED`, `DECLINE_RATE` (5 %) declined → `FAILED` rows, `ABANDON_RATE` (10 %) holds released. Exit 1 when more than half the attempts got 5xx / no answer (business outcomes never fail it). Env vars and details: tools/data-generator/README.md |
 | Extract           | `data-export` CronJob, 17:30 Asia/Dhaka Mon–Fri, parameter `date`; bookings where `updated_at` falls on that date; shows of that date with capacity                                                                                      |
 | Raw               | `s3://trainee-30246-matinee-s3-data-raw/bookings/date=YYYY-MM-DD/bookings.csv` and `/shows/date=YYYY-MM-DD/shows.csv`. Never edited or deleted                                                                                           |
 | Send              | Same files uploaded to a Unity Catalog volume (`/Volumes/<catalog>/matinee/landing/...`) via the Databricks Files API, then the job is triggered with the date                                                                           |
