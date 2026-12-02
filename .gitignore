@@ -31,6 +31,28 @@ __pycache__/
 .ruff_cache/
 build/
 
+.mypy_cache/
+.coverage
+htmlcov/
+
+# --- Logs ---
+*.log
+
+# --- Terraform (state and tfvars can hold secrets; keep .terraform.lock.hcl committed) ---
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+*.tfplan
+crash.*.log
+
+# --- Vagrant, Kubernetes access, Databricks CLI ---
+.vagrant/
+kubeconfig
+*.kubeconfig
+.databricks/
+
 # --- Editors and OS ---
 .vscode/
 .idea/
