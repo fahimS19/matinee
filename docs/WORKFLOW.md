@@ -19,19 +19,23 @@ go version; node -v; py -3.14 --version
 
 Also before the first commit: create the Redmine tasks, because every branch and commit needs a ticket number.
 
+Docker Desktop must be running for every session that touches a data store. The services' READMEs and integration tests start their PostgreSQL, MongoDB, Redis and RabbitMQ containers with `docker run`.
+
+Line endings: the root `.gitattributes` forces LF for Go and shell files (ADR-039). If `gofmt -l .` ever lists *every* file, the cause is line endings, not formatting. Run `gofmt -w .` in that service once; `git diff` should then show no content change.
+
 ---
 
 ## 1. The loop for every service
 
 | Step | You do | What happens |
 |---|---|---|
-| 1 | `git switch main`, `git pull`, `git switch -c feat/<ticket>-<desc>` | Fresh branch from up-to-date main |
+| 1 | `git switch main`, `git pull`, `git switch -c feature/RM-<ticket>-<desc>` | Fresh branch from up-to-date main (names: ADR-039) |
 | 2 | In VS Code terminal at `matinee/`: `claude` | Session starts; CLAUDE.md is loaded automatically |
 | 3 | Press **Shift+Tab** until the footer shows **⏸ plan mode on** | Claude may read files and run read-only commands, but cannot edit |
 | 4 | Paste the service prompt | Claude reads the docs, may ask you questions, then shows a **plan** |
 | 5 | Read the plan (checklist below) | Menu: approve, or keep planning |
 | 6 | Approve with **auto-accept edits** | Claude writes files without asking each time; **shell commands still ask** |
-| 7 | Answer command prompts | Allow `go`, `npm`, `py`, `pytest`, `ruff` commands; choose "don't ask again" for those in this project. Say **No** to anything that deletes outside the project or touches git history |
+| 7 | Answer command prompts | Allow `go`, `npm`, `py`, `pytest`, `ruff` and `docker` commands; choose "don't ask again" for those in this project. Say **No** to anything that deletes outside the project or touches git history |
 | 8 | Claude finishes | It runs tests + linter, updates docs, suggests a commit message (CLAUDE.md "After every change") |
 | 9 | Send the closing prompt (§5) | Confirms docs and tests |
 | 10 | **Test it yourself** (§4) | You see it work with your own eyes |
@@ -43,7 +47,8 @@ Also before the first commit: create the Redmine tasks, because every branch and
 - Files are only under `services/<name>/` (plus docs). No Dockerfile/K8s/Terraform in the skeleton.
 - Endpoints, paths and names match ARCHITECTURE.md §2.4 / §2.5 exactly.
 - Libraries are the ones in §2.1; nothing surprising (ORMs, frameworks, extra tools).
-- Tests are listed.
+- Tests are listed, including integration tests that are skipped unless a `TEST_*` variable is set.
+- For a service that calls others: the plan says how to run it **together** with them (ports, containers) and shows a walkthrough.
 - If something's wrong, choose **keep planning** and type the correction, e.g. "Don't use an ORM, plain pgx queries."
 
 **Useful keys/commands inside Claude Code:**
@@ -57,7 +62,7 @@ Also before the first commit: create the Redmine tasks, because every branch and
 
 ## 2. Session 1 — Skeleton (first application-code commit)
 
-Branch: `feat/<ticket>-service-skeletons`
+Branch: `feature/RM-<ticket>-service-skeletons`
 
 ```text
 Task: create the skeleton for all six services (Redmine #<ticket>). This will be the first application-code commit.
@@ -111,7 +116,7 @@ Only one service can use port 8080 at a time on your laptop; stop one before sta
 
 ## 3. Session 2 — user-svc
 
-Branch: `feat/<ticket>-user-svc`
+Branch: `feature/RM-<ticket>-user-svc`
 
 ```text
 Task: implement user-svc (Redmine #<ticket>) on top of its skeleton.
@@ -148,9 +153,28 @@ If any step fails: paste the exact error into Claude in the same session ("This 
 |---|---|---|
 | Unit tests + linter | Claude runs them, **then you re-run them** | Logic is right; code is clean |
 | Manual smoke test | You, with the commands Claude gives | The service really works over HTTP |
-| Full flow | `docker compose up` (session 9), then later CI and DEV smoke tests | Services work together |
+| Integration tests | Claude runs them against throwaway containers; you re-run them (`TEST_*` vars, see the service README) | Real PostgreSQL/Redis behaviour: concurrency, UNIQUE constraints, Lua scripts |
+| Full flow | Until compose exists: the booking-svc README walkthrough (four services from source + their containers). Later `docker compose up` (session 9), then CI and DEV smoke tests | Services work together |
 
 Never accept "tests pass" without seeing the real output. If Claude says it couldn't run something, that's a blocker, not a detail.
+
+**Ask for the end-to-end walkthrough to actually be run, not just written.** In the booking-svc session, every unit and integration test passed, but running the README walkthrough showed the RabbitMQ exchange was only created on the first publish. That meant the first event was silently dropped. Only the real run caught it.
+
+Ports when several services run together on the laptop:
+
+| Service | Port | Its containers (host port) |
+|---|---|---|
+| user-svc | 8081 | `matinee-users-pg` (5432) |
+| catalog-svc | 8082 | `matinee-catalog-mongo` (27017) |
+| payment-svc | 8083 | `matinee-payments-pg` (5433) |
+| booking-svc | 8084 | `matinee-bookings-pg` (5434), `matinee-redis` (6379), `matinee-rabbitmq` (5672, UI 15672) |
+
+Each README's commands default to 8080; set `$env:PORT` first. Remove everything afterwards: `docker rm -f matinee-users-pg matinee-payments-pg matinee-bookings-pg matinee-catalog-mongo matinee-redis matinee-rabbitmq`.
+
+**Windows PowerShell 5.1 gotchas** (these are in the READMEs, worth knowing):
+- `Invoke-RestMethod` throws on 4xx/5xx. Use the `Call` / `Send-Payment` helper from the README, which prints the status and body either way.
+- A JSON array from `Invoke-RestMethod` doesn't pipe element by element: use `$result.field`, not `$result | Select-Object -ExpandProperty field`.
+- `Set-Content` / `Out-File` may write a BOM, and `gofmt` rejects Go files that start with one.
 
 ---
 
@@ -186,7 +210,7 @@ git add services/user-svc docs
 git commit -m "feat(user-svc): register, login and me endpoints with RS256 JWT refs #<ticket>"
 ```
 ```powershell
-git push -u origin feat/<ticket>-user-svc
+git push -u origin feature/RM-<ticket>-user-svc
 ```
 Open the PR on GitHub, check the file list once more, merge it, then:
 ```powershell
@@ -199,12 +223,17 @@ git switch main; git pull
 
 Never commit `.claude/settings.local.json`, `.env`, key files or `.venv`/`node_modules` (the `.gitignore` covers them; `git status` before `git add` is your last check).
 
+A repo-wide change found during a service session (like `.gitattributes`) goes in its **own commit** on the same branch, before the service commit, e.g. `chore: force LF for Go and shell files refs #<ticket>`. That keeps the service diff readable.
+
+Updating your branch with main: `git stash -u` (includes new files; git-ignored files such as `keys/` stay on disk), then `git switch main`, `git pull`, `git switch -`, `git merge main`, `git stash pop`. Re-run the tests afterwards.
+
 ---
 
 ## 8. Keeping services glued together
 
 - **The docs are the glue.** Every session reads ARCHITECTURE.md; every session updates it. If a service changes a contract (endpoint, field, env var, event), ARCHITECTURE.md must change in the same PR.
 - **Build in order:** user → catalog → payment → booking → notification → frontend → data-generator → compose. Each one only calls services that already exist.
+- **Events have two sides:** the publisher (booking-svc) declares only the exchange; the consumer (notification-svc) declares its queue, binding and DLQ (ARCHITECTURE.md §2.5, ADR-038). Until the consumer exists, the booking-svc README binds the queue by hand.
 - **Name the dependency in the prompt:** e.g. for booking-svc, "It calls catalog-svc `GET /api/catalog/shows/{showId}` and payment-svc `POST /payments` as defined in §2.4; read services/catalog-svc/README.md and services/payment-svc/README.md first."
 - **One session per service; `/clear` between.** A long session drifts and forgets rules; a fresh one re-reads CLAUDE.md.
 - **Next prompts follow the same shape:** Task, Read first (exact sections), Build (bullets from §2.4/§2.5), Done when.

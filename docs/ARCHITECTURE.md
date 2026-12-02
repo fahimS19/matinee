@@ -110,12 +110,14 @@ booking-svc
 
 | Method | Path                                | Notes                                                                               |
 | ------ | ----------------------------------- | ----------------------------------------------------------------------------------- |
-| GET    | `/api/booking/shows/{showId}/seats` | Every seat with state `AVAILABLE` / `HELD` / `BOOKED`                               |
-| POST   | `/api/booking/holds`                | JWT. `{showId, seats:["C5","C6"]}` → `201 {holdId, expiresAt}` or `409 SEAT_TAKEN`  |
-| DELETE | `/api/booking/holds/{holdId}`       | JWT. Release a hold                                                                 |
-| POST   | `/api/booking/bookings`             | JWT. `{holdId, cardNumber}` → `201` booking (`CONFIRMED`) or `402 PAYMENT_DECLINED` |
-| GET    | `/api/booking/bookings`             | JWT. The caller's bookings                                                          |
-| GET    | `/api/booking/bookings/{bookingId}` | JWT. Own booking only                                                               |
+| GET    | `/api/booking/shows/{showId}/seats` | Public. `200 {showId, layout:{rows, seatsPerRow}, seats:[{id, state}]}`, state `AVAILABLE` / `HELD` / `BOOKED`; `404 NOT_FOUND`; `503 DEPENDENCY_UNAVAILABLE` (catalog down) |
+| POST   | `/api/booking/holds`                | JWT. `{showId, seats:["C5","C6"]}` → `201 {holdId, expiresAt}` (RFC 3339 UTC); `400 VALIDATION_ERROR` (1–6 seats, no duplicates, seats in the hall, show not started); `404 NOT_FOUND` (unknown show); `409 SEAT_TAKEN` |
+| DELETE | `/api/booking/holds/{holdId}`       | JWT. Release own hold → `204`; unknown, expired or someone else's → `404 NOT_FOUND` |
+| POST   | `/api/booking/bookings`             | JWT. `{holdId, cardNumber}` (13–19 digits) → `201` booking (`CONFIRMED`); `400 VALIDATION_ERROR`; `402 PAYMENT_DECLINED`; `404 NOT_FOUND` (someone else's hold); `409 HOLD_EXPIRED` / `409 SEAT_TAKEN`; `503 DEPENDENCY_UNAVAILABLE` (catalog or payment unreachable) |
+| GET    | `/api/booking/bookings`             | JWT. `200 [booking]`, the caller's bookings, newest first                           |
+| GET    | `/api/booking/bookings/{bookingId}` | JWT. `200` booking; someone else's or unknown → `404 NOT_FOUND`                     |
+
+Booking JSON: `{id, userId, showId, movieId, movieTitle, showStartsAt, seats, seatCount, amountCents, currency, status, paymentId, createdAt, updatedAt}`. Times are RFC 3339 UTC. `paymentId` is `null` until payment-svc answers. A `FAILED` booking has `seats: []` (its seat rows are deleted, §2.6), while `seatCount` keeps the count. Seat ids are in hall order (`A2` before `A10`). Missing or invalid token → `401 UNAUTHORIZED`. The card number is passed only to payment-svc: booking-svc never stores, logs or returns it.
 
 payment-svc (cluster-internal, reachable only from booking-svc)
 
@@ -137,13 +139,14 @@ Mock rule: every card is approved except test card `4000000000000002` (declined)
 | Database   | Login         | Tables                                                                                                                                                                                                                                      |
 | ---------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `users`    | `user_svc`    | `users(id uuid pk, email unique, name, password_hash, created_at, updated_at)`                                                                                                                                                              |
-| `bookings` | `booking_svc` | `bookings(id uuid pk, user_id, show_id, movie_id, movie_title, show_starts_at, seat_count, amount_cents, currency, status, payment_id, created_at, updated_at)`; `booking_seats(booking_id fk, show_id, seat_id, UNIQUE(show_id, seat_id))` |
+| `bookings` | `booking_svc` | `bookings(id uuid pk, user_id, show_id, movie_id, movie_title, show_starts_at, seat_count, amount_cents, currency, status, payment_id, created_at, updated_at)`; `booking_seats(booking_id fk ON DELETE CASCADE, show_id, seat_id, UNIQUE(show_id, seat_id))`; `outbox(id uuid pk = eventId, routing_key, payload json, created_at, published_at null)` (ADR-038) |
 | `payments` | `payment_svc` | `payments(id uuid pk, idempotency_key UNIQUE, booking_id, user_id, amount_cents, currency, card_last4, status, created_at)`                                                                                                                 |
 
 - Extra login `etl_reader`: read-only on `bookings` (used by the data export).
 - Money is stored as integer minor units (`amount_cents`), currency `BDT`.
 - `bookings.updated_at` is maintained on every status change (incremental export key).
 - `movie_title` and `show_starts_at` are copied into the booking at creation (reports never need a cross-service join).
+- `bookings` indexes: `(user_id, created_at DESC)` (my bookings) and `(updated_at)` (export). `outbox` has a partial index on `created_at WHERE published_at IS NULL`. `payload` is `json`, not `jsonb`, so the exact published text is kept.
 
 **MongoDB** — database `catalog`
 
@@ -161,6 +164,8 @@ Mock rule: every card is approved except test card `4000000000000002` (declined)
 | ------------------------ | -------------------------------- | ------------------------------- |
 | `seat:{showId}:{seatId}` | `holdId`                         | 300 s, set with `SET NX EX 300` |
 | `hold:{holdId}`          | JSON `{userId, showId, seats[]}` | 300 s                           |
+
+A seat key is deleted only if it still holds the releasing `holdId` (Lua compare-and-delete), so an expired hold can never free a seat someone else holds now. The seat map reads all of a show's seat keys with one `MGET`.
 
 **RabbitMQ**
 
@@ -190,6 +195,8 @@ Event `booking.confirmed` (JSON, persistent message, publisher confirms):
 ```
 
 Consumer acks manually after delivery; on repeated failure the message goes to the DLQ. Processing is idempotent by `eventId`.
+
+Publisher side (booking-svc, ADR-038): the event is written to `outbox` in the same transaction that confirms the booking. A background relay sends unpublished rows every second (persistent, `message-id` = `eventId`, `content-type: application/json`) and sets `published_at` only after the publisher confirm, so delivery is at-least-once. booking-svc declares only the exchange, when it starts; the queue, its binding and the DLX belong to notification-svc. `showStartsAt` is Asia/Dhaka (`+06:00`); `occurredAt` is UTC.
 
 ### 2.6 Booking flow
 
@@ -222,10 +229,10 @@ sequenceDiagram
     B->>B: insert booking PENDING + booking_seats
     B->>P: POST /payments (idempotencyKey = bookingId)
     P-->>B: APPROVED
-    B->>B: status CONFIRMED
+    B->>B: status CONFIRMED + outbox row (one transaction)
     B->>R: delete hold keys
-    B->>Q: publish booking.confirmed
     B-->>F: 201 CONFIRMED
+    B->>Q: outbox relay publishes booking.confirmed (confirm, then published_at)
     Q->>N: deliver
     N->>N: send e-ticket (Mailpit / log), ack
 ```
@@ -237,6 +244,10 @@ Rules:
 - Booking: `UNIQUE(show_id, seat_id)` is the final guard against double booking.
 - Payment declined → booking `FAILED`, its `booking_seats` rows deleted, hold released, `402`.
 - Payment call timeout → retry once with the same idempotency key; payment-svc returns the stored result for a known key.
+- Payment still unreachable after the retry → booking `FAILED`, `booking_seats` rows deleted, hold released, `503 DEPENDENCY_UNAVAILABLE`. Known limitation: the payment may have succeeded (stored in payment-svc under the booking id); no automatic reconciliation.
+- Hold missing at booking time, or any of its seat keys no longer carries its id → `409 HOLD_EXPIRED`; someone else's hold → `404`.
+- Approved → `CONFIRMED` + `payment_id` + outbox event in one transaction, then the hold is released. Steps after the payment call finish even if the client disconnects.
+- `booking.confirmed` goes out through the transactional outbox (ADR-038). RabbitMQ being down does not stop bookings, and booking-svc's `/readyz` checks only PostgreSQL and Redis.
 - Booking statuses: `PENDING` → `CONFIRMED` | `FAILED`.
 - Abandoned hold → Redis expires it after 5 min; no cleanup job.
 
@@ -550,7 +561,7 @@ Each service folder: source, tests, `Dockerfile`, `README.md` (what it does, end
 | Release tag                                   | `vMAJOR.MINOR.PATCH`; final release `v1.0.0` on 29 Dec                                                                                                            |                                                     |
 | Kubernetes objects                            | service name as resource name; namespaces per §3.1; standard `app.kubernetes.io/*` labels                                                                         |                                                     |
 | Gateway objects                               | Gateway `matinee-gateway`; HTTPRoute = service name; canary Service `<service>-canary`; TLS Secret `matinee-tls`                                                  | `booking-svc`, `booking-svc-canary`                 |
-| Git branch                                    | `<type>/<ticket>-<short-desc>` with type `feat`, `fix`, `infra`, `ci`, `deploy`, `docs`, `data`, `chore`                                                          | `feat/1234-booking-holds`                           |
+| Git branch (ADR-039)                          | `<type>/RM-<ticket>-<short-desc>` with type `feature`, `fix`, `infra`, `ci`, `deploy`, `docs`, `data`, `chore`                                                    | `feature/RM-659341-implement-booking-service`       |
 | Commit message                                | Conventional Commits + Redmine ref: `<type>(<scope>): <summary> refs #<ticket>`; scope = service or area (`booking-svc`, `infra`, `ci`, `deploy`, `data`, `docs`) | `fix(booking-svc): reject expired holds refs #1234` |
 | Env vars                                      | `UPPER_SNAKE_CASE`                                                                                                                                                | `DATABASE_URL`                                      |
 | Redmine Epic                                  | `W<n> <goal>`                                                                                                                                                     | `W2 Put the platform live in DEV and PROD`          |
