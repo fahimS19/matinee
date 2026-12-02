@@ -58,7 +58,7 @@ Features are intentionally minimal. No admin UI: catalog data is loaded by a see
 | Tests      | Unit tests for core logic in every service (Go `testing`, Vitest, pytest)                                                                                                                                                                                                        |
 | Image      | Multi-stage build, non-root user, read-only root filesystem, pinned base image tag (never `latest`). Go → `gcr.io/distroless/static:nonroot`; Node → `node:24-alpine` (non-root) or distroless; Python → `python:3.14-slim` (non-root); frontend → `nginxinc/nginx-unprivileged` |
 | API prefix | Each service serves its full public prefix (e.g. booking-svc serves `/api/booking/...`); the gateway does no path rewriting                                                                                                                                                      |
-| Schema     | Services that own a PostgreSQL database embed one idempotent `schema.sql` (`CREATE TABLE IF NOT EXISTS …`, later changes additive only) and run it at startup, retrying every 2 s for up to 30 s, then exit. The platform creates the database and login; the service never does (ADR-035) |
+| Schema     | Services that own a PostgreSQL database embed one idempotent `schema.sql` (`CREATE TABLE IF NOT EXISTS …`, later changes additive only) and run it at startup, retrying every 2 s for up to 30 s, then exit. The platform creates the database and login; the service never does (ADR-035). catalog-svc (MongoDB) follows the same rule for its indexes (`createIndexes`, idempotent) |
 
 Common environment variables:
 
@@ -66,7 +66,7 @@ Common environment variables:
 | ------------------------ | ---------------------- | -------------------------------------------------------- |
 | `PORT`                   | all                    | Listen port (default `8080`)                             |
 | `LOG_LEVEL`              | all                    | `debug` / `info` / `warn` / `error`                      |
-| `JWT_PUBLIC_KEY_FILE`    | user, catalog, booking | Path to user-svc public key (PEM)                        |
+| `JWT_PUBLIC_KEY_FILE`    | user, booking          | Path to user-svc public key (PEM)                        |
 | `JWT_PRIVATE_KEY_FILE`   | user                   | Path to signing key (PEM)                                |
 | `DATABASE_URL`           | user, booking, payment | PostgreSQL DSN for that service's own database and login |
 | `MONGODB_URI`            | catalog                | MongoDB connection string                                |
@@ -79,7 +79,7 @@ Common environment variables:
 ### 2.3 Authentication
 
 - user-svc signs JWTs with **RS256** (private key in a Secret, only mounted into user-svc).
-- Every other service gets the **public key** and **verifies the signature** locally. No call to user-svc per request.
+- Every service with protected routes (booking-svc) gets the **public key** and **verifies the signature** locally. No call to user-svc per request. catalog-svc has only public routes and no key (ADR-037).
 - Claims: `sub` (user UUID), `email`, `iat`, `exp` (60 min). `iss` = `matinee-user-svc`.
 - Passwords stored as bcrypt hashes.
 - Public routes: list movies and shows, seat map, register, login. Everything under holds and bookings requires a valid token.
@@ -98,11 +98,13 @@ catalog-svc
 
 | Method | Path                                                  | Notes                                                                                                                               |
 | ------ | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/api/catalog/movies`                                 | List: id, title, genre, durationMin, rating, posterUrl                                                                              |
-| GET    | `/api/catalog/movies/{movieId}`                       | Details                                                                                                                             |
-| GET    | `/api/catalog/movies/{movieId}/shows?date=YYYY-MM-DD` | Shows of a movie on a day                                                                                                           |
-| GET    | `/api/catalog/shows/{showId}`                         | Show: movieId, movieTitle, hallId, startsAt, priceCents, currency, layout `{rows, seatsPerRow}`, capacity. Also used by booking-svc |
-| GET    | `/api/catalog/shows?date=YYYY-MM-DD`                  | All shows of a day (used by the data export for capacity)                                                                           |
+| GET    | `/api/catalog/movies`                                 | `200 [{id, title, genre[], durationMin, rating, posterUrl}]` sorted by id                                                           |
+| GET    | `/api/catalog/movies/{movieId}`                       | `200` the list fields + `synopsis`; `404 NOT_FOUND`                                                                                 |
+| GET    | `/api/catalog/movies/{movieId}/shows?date=YYYY-MM-DD` | `200 [show]` of a movie on a day (`[]` if none); `400 VALIDATION_ERROR`; `404 NOT_FOUND` for an unknown movie                      |
+| GET    | `/api/catalog/shows/{showId}`                         | `200` show: id, movieId, movieTitle, hallId, startsAt, priceCents, currency, layout `{rows, seatsPerRow}`, capacity; `404 NOT_FOUND`. Also used by booking-svc |
+| GET    | `/api/catalog/shows?date=YYYY-MM-DD`                  | `200 [show]`, all shows of a day (used by the data export for capacity); `400 VALIDATION_ERROR`                                    |
+
+catalog-svc rules: all routes public (no JWT). Lists are bare JSON arrays; ids are the stable seed ids (`mv-001`, `hall-1`, `sh-2026-12-03-h1-1830`), returned as `id`. `date` is required, a real calendar day `YYYY-MM-DD` meaning a day in **Asia/Dhaka** (UTC+06:00): `2026-12-03` = `[2026-12-02T18:00Z, 2026-12-03T18:00Z)`. `startsAt` is ISO 8601 UTC; show lists are sorted by `startsAt`. `capacity` = `rows × seatsPerRow`.
 
 booking-svc
 
@@ -147,7 +149,7 @@ Mock rule: every card is approved except test card `4000000000000002` (declined)
 | `halls`    | `{_id, name, rows, seatsPerRow}` — capacity = rows × seatsPerRow  |
 | `shows`    | `{_id, movieId, hallId, startsAt, priceCents, currency}`          |
 
-Seat IDs: row letter + number, e.g. `A1` … `H10`.
+`_id` values are stable strings from the seed (ADR-036); `startsAt` is a BSON date (UTC). Indexes: `shows {startsAt: 1}`, `shows {movieId: 1, startsAt: 1}`, created by catalog-svc at startup. Seat IDs: row letter + number, e.g. `A1` … `H10`.
 
 **Redis** — seat holds only (nothing durable)
 
@@ -495,13 +497,12 @@ matinee/
 ├── services/
 │   ├── frontend/
 │   ├── user-svc/
-│   ├── catalog-svc/
+│   ├── catalog-svc/           includes the catalog seed (`npm run seed`, ADR-036)
 │   ├── booking-svc/
 │   ├── payment-svc/
 │   └── notification-svc/
 ├── tools/
-│   ├── data-generator/
-│   └── seed/                  catalog seed data
+│   └── data-generator/
 ├── data/
 │   ├── export/                daily export job
 │   └── databricks/            Asset Bundle

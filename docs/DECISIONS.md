@@ -38,6 +38,9 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 032 | AWS region | Proposed |
 | 033 | Two EBS volumes (root 20 GB + data 10 GB) | Proposed |
 | 034 | Gateway: Traefik controller with the Kubernetes Gateway API | Accepted |
+| 035 | Database schema created by the service at startup (embedded, idempotent SQL) | Accepted |
+| 036 | Catalog seed inside catalog-svc, stable ids and upserts | Accepted |
+| 037 | catalog-svc has no authentication | Accepted |
 
 ---
 
@@ -294,3 +297,17 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 - **Decision:** Each service embeds one `schema.sql` written to be idempotent (`CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`) and runs it at startup, retrying every 2 s for up to 30 s, then exits. The platform (PostgreSQL init) creates only the databases and logins (ADR-005); services never do. Logins therefore need `CREATE` on their own database's `public` schema.
 - **Why:** No extra tool, image or Job; the schema ships with the code that uses it, so the same image works everywhere; the table definition is readable in one file.
 - **Consequences:** No version table and no down-migrations. Later changes must stay additive and idempotent (`ALTER TABLE … ADD COLUMN IF NOT EXISTS`); a destructive change would need a new ADR (e.g. adopt a migration tool). With several replicas starting together, the statements are idempotent, so concurrent runs are safe.
+
+## ADR-036 Catalog seed inside catalog-svc, stable ids and upserts
+- **Problem:** There is no admin UI, so movies, halls and shows must be loaded by a script, in every environment and every day (shows are dated). ARCHITECTURE.md §11 had a separate `tools/seed/` folder.
+- **Options:** Separate `tools/seed` program and image; `mongoimport` of JSON files; a `seed` command inside catalog-svc.
+- **Decision:** `npm run seed` in catalog-svc (`src/seed.ts`, data in `src/seed-data.ts`), shipped in the same image, so it can run as a Kubernetes Job later. Ids are stable strings derived from the data (`mv-001`, `hall-1`, `sh-2026-12-03-h1-1830`); each show's movie and price depend only on its own date. Every document is upserted by `_id` (`replaceOne … upsert`); nothing is deleted. It loads today and the next 7 days in Asia/Dhaka.
+- **Why:** One image and one set of types for the service and its data; no extra image to build and scan. Stable ids plus upserts make the seed safe to re-run any day: it never duplicates and only adds new days.
+- **Consequences:** Seed data changes need a catalog-svc release. Old shows stay in the database (small: 11 shows a day). Something must run the seed daily so future days exist (CronJob, decided with the Kubernetes manifests).
+
+## ADR-037 catalog-svc has no authentication
+- **Problem:** ARCHITECTURE.md §2.2 listed `JWT_PUBLIC_KEY_FILE` for catalog-svc, but §2.3 makes listing movies and shows public, and catalog-svc has no other routes.
+- **Options:** Load the key anyway for future protected routes; no JWT code in catalog-svc.
+- **Decision:** catalog-svc has only public, read-only routes and no JWT verification or key. ADR-008 applies to services with protected routes (booking-svc; user-svc for `/me`).
+- **Why:** Code that is never used is still code to explain, configure and mount; a missing key would otherwise be a startup failure for no benefit.
+- **Consequences:** If catalog-svc ever gets a write or private route, it adds verification as in ADR-008 and takes the key again. Its NetworkPolicy and gateway route stay the same.

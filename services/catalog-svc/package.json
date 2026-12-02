@@ -10,11 +10,13 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/server.js",
+    "seed": "node dist/seed.js",
     "test": "vitest run",
     "lint": "eslint . && tsc --noEmit"
   },
   "dependencies": {
     "fastify": "5.12.8",
+    "mongodb": "7.9.1",
     "prom-client": "15.1.3"
   },
   "devDependencies": {
