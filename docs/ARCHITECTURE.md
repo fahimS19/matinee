@@ -58,6 +58,7 @@ Features are intentionally minimal. No admin UI: catalog data is loaded by a see
 | Tests      | Unit tests for core logic in every service (Go `testing`, Vitest, pytest)                                                                                                                                                                                                        |
 | Image      | Multi-stage build, non-root user, read-only root filesystem, pinned base image tag (never `latest`). Go → `gcr.io/distroless/static:nonroot`; Node → `node:24-alpine` (non-root) or distroless; Python → `python:3.14-slim` (non-root); frontend → `nginxinc/nginx-unprivileged` |
 | API prefix | Each service serves its full public prefix (e.g. booking-svc serves `/api/booking/...`); the gateway does no path rewriting                                                                                                                                                      |
+| Schema     | Services that own a PostgreSQL database embed one idempotent `schema.sql` (`CREATE TABLE IF NOT EXISTS …`, later changes additive only) and run it at startup, retrying every 2 s for up to 30 s, then exit. The platform creates the database and login; the service never does (ADR-035) |
 
 Common environment variables:
 
@@ -65,7 +66,7 @@ Common environment variables:
 | ------------------------ | ---------------------- | -------------------------------------------------------- |
 | `PORT`                   | all                    | Listen port (default `8080`)                             |
 | `LOG_LEVEL`              | all                    | `debug` / `info` / `warn` / `error`                      |
-| `JWT_PUBLIC_KEY_FILE`    | catalog, booking       | Path to user-svc public key (PEM)                        |
+| `JWT_PUBLIC_KEY_FILE`    | user, catalog, booking | Path to user-svc public key (PEM)                        |
 | `JWT_PRIVATE_KEY_FILE`   | user                   | Path to signing key (PEM)                                |
 | `DATABASE_URL`           | user, booking, payment | PostgreSQL DSN for that service's own database and login |
 | `MONGODB_URI`            | catalog                | MongoDB connection string                                |
@@ -87,11 +88,11 @@ Common environment variables:
 
 user-svc
 
-| Method | Path                  | Notes                                         |
-| ------ | --------------------- | --------------------------------------------- |
-| POST   | `/api/users/register` | `{email, password, name}` → `201 {id, email}` |
-| POST   | `/api/users/login`    | `{email, password}` → `{token, expiresAt}`    |
-| GET    | `/api/users/me`       | Requires JWT                                  |
+| Method | Path                  | Notes                                                                                                                                                  |
+| ------ | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| POST   | `/api/users/register` | `{email, password, name}` → `201 {id, email}`; email trimmed + lowercased; password 8–72 bytes; `400 VALIDATION_ERROR`, `409 EMAIL_TAKEN`             |
+| POST   | `/api/users/login`    | `{email, password}` → `200 {token, expiresAt}` (RFC 3339 UTC); `401 INVALID_CREDENTIALS` for unknown email and wrong password alike                  |
+| GET    | `/api/users/me`       | Requires JWT → `200 {id, email, name, createdAt}`; `401 UNAUTHORIZED`                                                                                  |
 
 catalog-svc
 
