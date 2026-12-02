@@ -17,7 +17,7 @@ Cinema booking app made production-ready for the BJIT Academy YSD6 DevOps final 
 - Pin versions (no `latest`). No Bitnami charts/images. Non-root, read-only containers.
 - AWS names: `trainee-30246-matinee-<type>-<role>[-<nn>]`; 5 tags on every resource; IAM roles need boundary `BJIT-ACADEMY-YSD6-DEVOPS-CLOUD-TRAINEES-BOUNDARY`. Only `t3a.medium`, gp3 ≤ 30 GB, no NAT/EIP/LB.
 - Code must be explainable line by line: prefer the standard library and plain code over clever abstractions; comment only non-obvious choices.
-- Commit message format to suggest: `<type>(<scope>): <summary> refs #<ticket>`.
+- Commit message format to suggest: `<type>(<scope>): <summary> refs #<ticket>`. Branch names: `<type>/RM-<ticket>-<short-desc>`, e.g. `feature/RM-659341-implement-booking-service` (ADR-039).
 
 ## After every change
 1. Update the affected docs: ARCHITECTURE.md (contracts, env vars, layout), the service README, BUILD_PLAN.md (tick boxes, add a status-log row), and DECISIONS.md if a decision was made or changed.

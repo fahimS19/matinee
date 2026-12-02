@@ -19,7 +19,7 @@ const maxRequestIDLength = 128
 type requestIDKey struct{}
 
 // RequestID returns the request ID stored in ctx by the middleware ("" if none).
-// Handlers will use it later to pass the ID on to other services.
+// Handlers pass it on to catalog-svc and payment-svc.
 func RequestID(ctx context.Context) string {
 	id, _ := ctx.Value(requestIDKey{}).(string)
 	return id
@@ -69,7 +69,7 @@ func observe(next http.Handler, logger *slog.Logger, m httpMetrics) http.Handler
 
 		id := r.Header.Get(requestIDHeader)
 		if id == "" || len(id) > maxRequestIDLength {
-			id = newRequestID()
+			id = newUUID()
 		}
 		w.Header().Set(requestIDHeader, id)
 		r = r.WithContext(context.WithValue(r.Context(), requestIDKey{}, id))

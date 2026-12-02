@@ -1,0 +1,10 @@
+# Normalise line endings in the repository (LF) whatever core.autocrlf says.
+* text=auto
+
+# Always LF in the working tree too:
+# - Go: gofmt reports every file with CRLF as unformatted.
+# - Shell scripts run on Linux (VM, EC2, containers); CRLF breaks them.
+*.go   text eol=lf
+go.mod text eol=lf
+go.sum text eol=lf
+*.sh   text eol=lf
