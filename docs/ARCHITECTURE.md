@@ -74,7 +74,8 @@ Common environment variables:
 | `RABBITMQ_URL`           | booking, notification  | AMQP URL                                                 |
 | `CATALOG_URL`            | booking                | `http://catalog-svc:8080`                                |
 | `PAYMENT_URL`            | booking                | `http://payment-svc:8080`                                |
-| `SMTP_HOST`, `SMTP_PORT` | notification           | Mailpit in DEV; unset in PROD → log delivery             |
+| `SMTP_HOST`, `SMTP_PORT` | notification           | Mailpit in DEV (port default `1025`); `SMTP_HOST` unset in PROD → log delivery |
+| `NOTIFY_FROM`            | notification           | `From` address of the e-ticket (default `tickets@matinee.local`) |
 
 ### 2.3 Authentication
 
@@ -173,8 +174,8 @@ A seat key is deleted only if it still holds the releasing `holdId` (Lua compare
 | ---------------------------- | ---------------------------------------------------- |
 | Exchange (topic, durable)    | `matinee.events`                                     |
 | Routing key                  | `booking.confirmed`                                  |
-| Queue (durable)              | `notification.booking-confirmed`                     |
-| Dead-letter exchange / queue | `matinee.dlx` / `notification.booking-confirmed.dlq` |
+| Queue (quorum, durable)      | `notification.booking-confirmed`, args `x-dead-letter-exchange: matinee.dlx`, `x-delivery-limit: 5` |
+| Dead-letter exchange / queue | `matinee.dlx` (durable topic) / `notification.booking-confirmed.dlq` (durable, bound with `booking.confirmed`) |
 
 Event `booking.confirmed` (JSON, persistent message, publisher confirms):
 
@@ -194,7 +195,7 @@ Event `booking.confirmed` (JSON, persistent message, publisher confirms):
 }
 ```
 
-Consumer acks manually after delivery; on repeated failure the message goes to the DLQ. Processing is idempotent by `eventId`.
+Consumer side (notification-svc, ADR-040): it declares both exchanges, both queues and the bindings at every (re)connect. Prefetch 1, manual ack. Valid event → e-ticket sent → `ack`. Already handled `eventId` → `ack` without sending (in-memory set of the last 10 000 ids; a restart can cause one duplicate email, which at-least-once allows). Invalid JSON or a missing/wrong field → `reject` without requeue → DLQ at once. Send failure → wait 2 s, `reject` with requeue (not `nack`: since RabbitMQ 4.3 only `reject` counts towards the delivery limit) → after 6 attempts RabbitMQ dead-letters it (`x-death` reason `delivery_limit`). The email address is logged masked only (`f***@gmail.com`). Known gap: events published before the queue first exists are dropped by the exchange; Phase 2 adds a RabbitMQ definitions file that creates the topology at broker start.
 
 Publisher side (booking-svc, ADR-038): the event is written to `outbox` in the same transaction that confirms the booking. A background relay sends unpublished rows every second (persistent, `message-id` = `eventId`, `content-type: application/json`) and sets `published_at` only after the publisher confirm, so delivery is at-least-once. booking-svc declares only the exchange, when it starts; the queue, its binding and the DLX belong to notification-svc. `showStartsAt` is Asia/Dhaka (`+06:00`); `occurredAt` is UTC.
 

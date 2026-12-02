@@ -168,8 +168,9 @@ Ports when several services run together on the laptop:
 | catalog-svc | 8082 | `matinee-catalog-mongo` (27017) |
 | payment-svc | 8083 | `matinee-payments-pg` (5433) |
 | booking-svc | 8084 | `matinee-bookings-pg` (5434), `matinee-redis` (6379), `matinee-rabbitmq` (5672, UI 15672) |
+| notification-svc | 8085 | `matinee-mailpit` (SMTP 1025, UI 8025); uses `matinee-rabbitmq` |
 
-Each README's commands default to 8080; set `$env:PORT` first. Remove everything afterwards: `docker rm -f matinee-users-pg matinee-payments-pg matinee-bookings-pg matinee-catalog-mongo matinee-redis matinee-rabbitmq`.
+Each README's commands default to 8080; set `$env:PORT` first. Remove everything afterwards: `docker rm -f matinee-users-pg matinee-payments-pg matinee-bookings-pg matinee-catalog-mongo matinee-redis matinee-rabbitmq matinee-mailpit`.
 
 **Windows PowerShell 5.1 gotchas** (these are in the READMEs, worth knowing):
 - `Invoke-RestMethod` throws on 4xx/5xx. Use the `Call` / `Send-Payment` helper from the README, which prints the status and body either way.
@@ -233,7 +234,7 @@ Updating your branch with main: `git stash -u` (includes new files; git-ignored 
 
 - **The docs are the glue.** Every session reads ARCHITECTURE.md; every session updates it. If a service changes a contract (endpoint, field, env var, event), ARCHITECTURE.md must change in the same PR.
 - **Build in order:** user → catalog → payment → booking → notification → frontend → data-generator → compose. Each one only calls services that already exist.
-- **Events have two sides:** the publisher (booking-svc) declares only the exchange; the consumer (notification-svc) declares its queue, binding and DLQ (ARCHITECTURE.md §2.5, ADR-038). Until the consumer exists, the booking-svc README binds the queue by hand.
+- **Events have two sides:** the publisher (booking-svc) declares only the exchange; the consumer (notification-svc) declares its queue, binding and DLQ (ARCHITECTURE.md §2.5, ADR-038, ADR-040). Start notification-svc before booking; don't bind the queue by hand (a hand-made classic queue blocks notification-svc's quorum declaration).
 - **Name the dependency in the prompt:** e.g. for booking-svc, "It calls catalog-svc `GET /api/catalog/shows/{showId}` and payment-svc `POST /payments` as defined in §2.4; read services/catalog-svc/README.md and services/payment-svc/README.md first."
 - **One session per service; `/clear` between.** A long session drifts and forgets rules; a fresh one re-reads CLAUDE.md.
 - **Next prompts follow the same shape:** Task, Read first (exact sections), Build (bullets from §2.4/§2.5), Done when.

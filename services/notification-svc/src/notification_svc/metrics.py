@@ -1,8 +1,9 @@
-"""Prometheus metrics for HTTP requests."""
+"""Prometheus metrics: HTTP requests and notifications."""
 
 from prometheus_client import CollectorRegistry, Counter, Histogram, ProcessCollector
 
 LABELS = ["method", "route", "status"]
+NOTIFICATION_RESULTS = ("sent", "duplicate", "rejected", "failed")
 
 
 class Metrics:
@@ -24,6 +25,18 @@ class Metrics:
             LABELS,
             registry=self.registry,
         )
+        self.notifications = Counter(
+            "notifications_total",
+            "booking.confirmed messages handled, by result (sent, duplicate, rejected, failed).",
+            ["result"],
+            registry=self.registry,
+        )
+        # Create every series at 0, so a dashboard shows 0 instead of "no data".
+        for result in NOTIFICATION_RESULTS:
+            self.notifications.labels(result)
+
+    def count_notification(self, result: str) -> None:
+        self.notifications.labels(result).inc()
 
     def observe(self, method: str, route: str, status: int, seconds: float) -> None:
         self.requests.labels(method, route, str(status)).inc()
