@@ -31,7 +31,7 @@ Rule of order: each layer depends on the one before it — app → containers �
 - [ ] Redmine project ready; Epics `W1`–`W4` created
 - [ ] AWS: new access key, MFA on
 - [ ] Databricks Free Edition account created
-- [ ] First application-code commit (skeleton services, **no Docker/K8s/IaC/pipeline files**)
+- [x] First application-code commit (skeleton services, **no Docker/K8s/IaC/pipeline files**)
 
 ## Phase 1 — Application and plan (Wed 2 – Fri 4 Dec) → Checkpoint 1
 
@@ -61,7 +61,7 @@ Also in Phase 1:
 
 - [ ] `infra/bootstrap/install-k3s.sh` (shared, idempotent): Traefik `HelmChartConfig` with Gateway API provider; Gateway API CRDs present; PROD: `matinee-tls` self-signed Secret + HTTP → HTTPS redirect
 - [ ] `infra/dev-vm/Vagrantfile` (Ubuntu 24.04, 4 vCPU, 10 GiB, `192.168.56.10`); VirtualBox speed checked
-- [ ] Data store StatefulSets (Postgres with init for databases/logins, MongoDB, Redis, RabbitMQ) in `deploy/platform`
+- [ ] Data store StatefulSets (Postgres with init for databases/logins — each login owns its database so its service can create its tables, ADR-035; MongoDB, Redis, RabbitMQ) in `deploy/platform`
 - [ ] `matinee-gateway` Gateway + DEV admin HTTPRoutes in `deploy/platform/gateway`
 - [ ] Kustomize base + overlays for every service (incl. HTTPRoute for exposed services); services running in DEV
 - [ ] Terraform `state-bootstrap` + `prod`: VPC, subnet, IGW, routes, S3 endpoint, SG, IAM roles, EC2 with user-data, EBS, ECR repos, S3 buckets, SSM parameters, SNS, EventBridge Scheduler start/stop
@@ -126,3 +126,4 @@ Also in Phase 1:
 | 2026-12-02 | Trainee ID `30246` filled into all names | Kickoff items; skeleton services |
 | 2026-12-02 | Python switched to 3.14 (laptop = image version) | Kickoff items; skeleton services |
 | 2026-12-02 | Skeletons for all six services (#659273): `/healthz`, `/readyz`, `/metrics`, JSON request logs, `X-Request-ID`, env config, graceful shutdown, one test each, linters; root `.gitignore`. All tests and linters pass. Versions: Go 1.27.4, client_golang 1.25.0, Fastify 5.12.8, prom-client 15.1.3, TypeScript 6.0.3, Vitest 5.1.2, ESLint 10.16.0, FastAPI 0.165.0, uvicorn 0.55.0, prometheus-client 0.26.0, pytest 9.2.0, ruff 0.17.6, React 19.3.1, Vite 8.4.1 | Engineer commits skeleton (tick Phase 0 box); start `user-svc` |
+| 2026-12-02 | `user-svc` (#659305): register / login / me, PostgreSQL via pgx pool, bcrypt, RS256 JWT (60 min), `/readyz` checks the database, schema-at-startup pattern (ADR-035, ARCHITECTURE.md §2.2). Unit tests with a fake store pass; `go vet` and `gofmt` clean. Versions: pgx 5.13.0, golang-jwt 5.4.0, x/crypto 0.59.0; dev Postgres image `postgres:18.7-alpine3.24`. End-to-end run against a real Postgres not done yet (Docker Desktop was not running) | Run the README end-to-end check; start `catalog-svc` |
