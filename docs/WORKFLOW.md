@@ -154,13 +154,15 @@ If any step fails: paste the exact error into Claude in the same session ("This 
 | Unit tests + linter | Claude runs them, **then you re-run them** | Logic is right; code is clean |
 | Manual smoke test | You, with the commands Claude gives | The service really works over HTTP |
 | Integration tests | Claude runs them against throwaway containers; you re-run them (`TEST_*` vars, see the service README) | Real PostgreSQL/Redis behaviour: concurrency, UNIQUE constraints, Lua scripts |
-| Full flow | Until compose exists: the booking-svc README walkthrough (four services from source + their containers). Later `docker compose up` (session 9), then CI and DEV smoke tests | Services work together |
+| Full flow | `docker compose up -d --build` at the repo root (README.md "Run locally"), then the browser at http://localhost:8000 and `docker compose --profile tools run --rm data-generator`. Later CI and DEV smoke tests | Services work together, built as the images that ship |
 
 Never accept "tests pass" without seeing the real output. If Claude says it couldn't run something, that's a blocker, not a detail.
 
 **Ask for the end-to-end walkthrough to actually be run, not just written.** In the booking-svc session, every unit and integration test passed, but running the README walkthrough showed the RabbitMQ exchange was only created on the first publish. That meant the first event was silently dropped. Only the real run caught it.
 
-Ports when several services run together on the laptop:
+**Run locally = docker compose.** The whole app runs from the repo root with `docker compose` (README.md "Run locally"): `.\scripts\new-local-secrets.ps1` once, then `docker compose up -d --build`. Only 8000 (app), 8025 (Mailpit) and 15672 (RabbitMQ UI) are published. Stop the per-service containers below first if they are running: `docker stop matinee-mailpit matinee-rabbitmq` (same host ports 8025/15672; the others don't clash, but cost memory).
+
+The table below is for **working on one service from source** (debugger, quick edits) with its own throwaway containers. Ports when several services run together on the laptop that way:
 
 | Service | Port | Its containers (host port) |
 |---|---|---|
@@ -243,3 +245,122 @@ Updating your branch with main: `git stash -u` (includes new files; git-ignored 
 - **Name the dependency in the prompt:** e.g. for booking-svc, "It calls catalog-svc `GET /api/catalog/shows/{showId}` and payment-svc `POST /payments` as defined in §2.4; read services/catalog-svc/README.md and services/payment-svc/README.md first."
 - **One session per service; `/clear` between.** A long session drifts and forgets rules; a fresh one re-reads CLAUDE.md.
 - **Next prompts follow the same shape:** Task, Read first (exact sections), Build (bullets from §2.4/§2.5), Done when.
+
+---
+
+## 9. Next session: Dockerfiles + local compose (BUILD_PLAN Phase 1 #9)
+
+The app is complete (PRs #1–#8). This session packages it. Because this is the first DevOps file, it comes *after* the app-code commits, as the rules require.
+
+```text
+Task: Dockerfiles for every component and a root docker-compose.yml that runs the whole app locally (Redmine #<ticket>). BUILD_PLAN Phase 1 item 9 and "Dockerfiles per service".
+
+Read first: CLAUDE.md, docs/ARCHITECTURE.md §2.1, §2.2 (Image, Port, health rows), §2.5, §3 (Gateway table: the routes compose must mirror), §7, §11, docs/DECISIONS.md (ADR-034, ADR-035, ADR-036, ADR-040), docs/BUILD_PLAN.md open items (RabbitMQ topology), docs/WORKFLOW.md, and every services/*/README.md and tools/data-generator/README.md.
+
+Build:
+- One Dockerfile per component (6 services, data-generator): multi-stage, pinned base images from §2.2 (never latest), non-root user, works with a read-only root filesystem (tmpfs only where needed), port 8080, .dockerignore each. Frontend: nginx-unprivileged serving the Vite build, SPA fallback, /healthz, no proxying (the gateway routes /api).
+- docker-compose.yml at the repo root, pinned images, no Bitnami:
+  - one Postgres with an init script: databases users, bookings, payments, one login per service owning its database (ADR-035), plus read-only etl_reader on bookings
+  - MongoDB (+ the catalog seed as a one-shot service), Redis, RabbitMQ, Mailpit
+  - RabbitMQ loads a definitions file that creates matinee.events, matinee.dlx, notification.booking-confirmed (quorum, same arguments as notification-svc) and its DLQ + bindings. This closes the BUILD_PLAN open item early; Phase 2 reuses the same file in Kubernetes.
+  - Traefik as the local gateway, file-provider routes mirroring the HTTPRoutes (/ → frontend, /api/users, /api/catalog, /api/booking; payment and notification not exposed)
+  - healthchecks + depends_on condition: service_healthy; read_only + no-new-privileges on our containers
+  - data-generator under a compose profile (runs only when asked)
+- Secrets: nothing in files. Passwords via a git-ignored .env (commit .env.example only); JWT key pair from a small script into the git-ignored keys/ folder, mounted read-only.
+- Only the gateway (8000), Mailpit UI (8025) and RabbitMQ UI (15672) published, bound to 127.0.0.1.
+
+Not in this task: Kubernetes, Jenkins, Terraform, image push.
+
+Done when: docker compose build and up succeed; all containers healthy; the full flow works in the browser through http://localhost:8000; `docker compose --profile tools run data-generator` exits 0 and the e-tickets appear in Mailpit; Trivy-style basics checked (whoami = non-root, read-only root fs); memory of the whole stack measured with docker stats and written in the README; docs updated (WORKFLOW "run locally" now = compose; ARCHITECTURE §11; BUILD_PLAN; ADR if anything was decided); commit message suggested.
+```
+
+Check it yourself: `docker compose up -d` → `docker compose ps` (all healthy) → book in the browser → `docker stats --no-stream` (this number feeds the EC2 memory budget in ARCHITECTURE §9).
+
+Done (#659576): see the BUILD_PLAN status log and README.md "Run locally" (532 MiB measured). Lesson from the run: `load_definitions` made RabbitMQ skip creating its login, which only showed up when the stack actually started (ADR-043).
+
+After compose, Phase 2 (platform) starts. Build those prompts the same way from the BUILD_PLAN Phase 2 checklist, one checklist line or a small group of lines per session.
+
+---
+
+## 10. Running a new planning chat (when you need advice, not code)
+
+Start it in this folder and open with:
+
+```text
+Read CLAUDE.md, docs/ARCHITECTURE.md, docs/DECISIONS.md, docs/BUILD_PLAN.md (Open items + Status log) and docs/WORKFLOW.md, and the handbook files I attach. Tell me where we are, anything in the docs that contradicts the handbook, and give me the prompt for the next session in the format of WORKFLOW.md §9.
+```
+
+The docs are the memory: if something was decided in a chat, it is lost unless it ends up in one of these files.
+
+---
+
+## 11. Working away from the main PC
+
+- **Unit tests and reading code** need little memory: clone, install, run the tests (each README says how). Fine on a small laptop.
+- **The full stack** (all containers) needs ~3–4 GB free. Do it on the main PC.
+- **Don't use the BJIT AWS account as a test machine.** The AWS guideline says everything is created from infrastructure code, never by hand in the console, and every hour counts against the budget. The first EC2 instance should be the one Terraform creates in Phase 2.
+- A free alternative for a full run away from home: GitHub Codespaces (Docker is included); stop it when done.
+
+---
+
+## 12. Daily start, full check, debugging (docker compose)
+
+### Start of the day
+```powershell
+git switch main; git pull
+```
+```powershell
+docker compose up -d --build
+```
+```powershell
+docker compose ps -a
+```
+Expected: 12 containers `Up (healthy)`, and `rabbitmq-init` + `catalog-seed` `Exited (0)` (one-shots: they do their job and stop). First time on a new machine: run `.\scripts\new-local-secrets.ps1` before `up`. The old per-service containers (`matinee-users-pg`, `matinee-rabbitmq`, …) must be stopped (`docker stop <name>`): they use the same host ports.
+
+End of the day: `docker compose stop` (keeps data). `docker compose down` removes containers, keeps volumes. **`docker compose down -v` deletes all data** (databases, queues): use it only to start clean.
+
+### Full check: is the app doing what it should?
+
+Go top to bottom; each level assumes the one above passed.
+
+| # | Check | How | Expected |
+|---|---|---|---|
+| 1 | Containers | `docker compose ps -a` | all healthy, one-shots `Exited (0)` |
+| 2 | Gateway routes | `curl.exe -s -o NUL -w "%{http_code}" http://localhost:8000/api/catalog/movies` | `200`; `/api/users/me` → `401` (no token); `POST /api/payments` → not payment-svc (payment is internal) |
+| 3 | Happy path (browser, http://localhost:8000) | register → login → movie → show → 2 seats → hold → pay `4111111111111111` → confirmation → My bookings | booking `CONFIRMED` |
+| 4 | Side effects | Mailpit http://localhost:8025; RabbitMQ http://localhost:15672 → Queues | e-ticket with the right seats/time/amount; `notification.booking-confirmed` 0 ready, DLQ 0 |
+| 5 | Other users see it | same show in an incognito window | those seats `BOOKED` |
+| 6 | Business errors | card `4000000000000002`; two windows holding the same seat; wait 5 min on checkout | declined message; `SEAT_TAKEN`; `HOLD_EXPIRED` |
+| 7 | Failure: queue holds | `docker compose stop notification-svc` → book → RabbitMQ shows 1 ready → `docker compose start notification-svc` | message drains, e-ticket arrives |
+| 8 | Failure: dependency down | `docker compose stop payment-svc` → pay | clean "try again" with a request id, seats still held/free, no half booking; `start` again → works |
+| 9 | Restart survives | `docker compose restart postgres` | services reconnect by themselves (`ps` healthy again), old bookings still there |
+| 10 | Generated traffic | `docker compose --profile tools run --rm data-generator` | `summary` line, exit 0; CONFIRMED count = new e-tickets in Mailpit = new rows below |
+| 11 | Data | `docker compose exec postgres psql -U postgres -d bookings -c "select status, count(*) from bookings group by 1"` | counts match what you did |
+
+Levels 7–9 are the failure tests BUILD_PLAN Phase 4 asks for; screenshot them for the evidence page.
+
+### Debugging: the same five steps every time
+
+1. **Which container?** `docker compose ps -a`: look for `unhealthy`, `Restarting`, or `Exited (1)`.
+2. **Its logs:** `docker compose logs --tail 50 booking-svc` (`-f` to follow). JSON lines: read `level`, `msg`, `error`.
+3. **Why unhealthy?** `docker inspect --format "{{json .State.Health}}" matinee-booking-svc-1` shows the last healthcheck outputs. `/readyz` checks dependencies, so unhealthy usually means "my database/Redis/RabbitMQ isn't reachable".
+4. **Follow one request:** every error on screen shows a request id. `docker compose logs booking-svc gateway | Select-String <id>` shows its path through the gateway and the service.
+5. **Look from inside the network:** the Go images have no shell, so ask from a neighbour that has `wget`:
+   `docker compose exec catalog-svc wget -qO- http://booking-svc:8080/readyz`
+   Databases: `docker compose exec postgres psql -U postgres -d bookings`.
+
+After a code change: `docker compose up -d --build booking-svc` (rebuilds and restarts only that one).
+
+### Common problems
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `port is already allocated` | old per-service containers or a dev server still running | `docker ps`, stop the one on that port |
+| `required variable ... set in .env` | no `.env` | `.\scripts\new-local-secrets.ps1` |
+| `password authentication failed` after changing `.env` | init scripts run only on an **empty** volume; the old passwords are still in the database | `docker compose down -v` then `up` (deletes local data) |
+| `/bin/sh^M` or `not found` in an init script | CRLF line endings | `.gitattributes` forces LF for `*.sh`; re-checkout the file |
+| notification-svc `PRECONDITION_FAILED` | queue arguments differ from `definitions.json` | keep both identical; `down -v` to recreate the queue |
+| containers killed (`Exited (137)`), Docker slow | Docker Desktop out of memory | close other apps; the stack needs ~0.6–1 GB, Docker Desktop itself more |
+| page loads but `/api/...` returns HTML | that path has no gateway route, so the frontend's SPA fallback answered | check `deploy/compose/traefik-routes.yml` |
+
+When asking Claude for help, paste the `ps -a` output and the last 30 log lines of the failing container, not "it doesn't work".

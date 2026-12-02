@@ -1,0 +1,39 @@
+# Local gateway routes for docker compose (Traefik file provider, ADR-034).
+# They mirror the Kubernetes HTTPRoutes of ARCHITECTURE.md §3: PathPrefix
+# matches, no path rewriting (each service serves its full /api/... prefix).
+# payment-svc and notification-svc have no route: they are not public.
+http:
+  routers:
+    users:
+      entryPoints: [web]
+      rule: PathPrefix(`/api/users`)
+      service: user-svc
+    catalog:
+      entryPoints: [web]
+      rule: PathPrefix(`/api/catalog`)
+      service: catalog-svc
+    booking:
+      entryPoints: [web]
+      rule: PathPrefix(`/api/booking`)
+      service: booking-svc
+    frontend:
+      entryPoints: [web]
+      rule: PathPrefix(`/`)
+      # Lowest priority, so every /api/... rule above wins (Traefik's default
+      # priority is the rule length, which already gives this; stated for clarity).
+      priority: 1
+      service: frontend
+
+  services:
+    user-svc:
+      loadBalancer:
+        servers: [{ url: "http://user-svc:8080" }]
+    catalog-svc:
+      loadBalancer:
+        servers: [{ url: "http://catalog-svc:8080" }]
+    booking-svc:
+      loadBalancer:
+        servers: [{ url: "http://booking-svc:8080" }]
+    frontend:
+      loadBalancer:
+        servers: [{ url: "http://frontend:8080" }]

@@ -43,6 +43,8 @@ The service stops at startup (exit 1) if a key file is missing or invalid, or `D
 
 ```
 main.go                         config, logger, keys, database pool + schema, server start, graceful shutdown (SIGTERM/SIGINT, max 20 s)
+healthcheck.go                  `healthcheck` subcommand for Docker's HEALTHCHECK (GET /readyz); healthcheck_test.go tests it
+Dockerfile, .dockerignore       image build (see Container)
 internal/auth/password.go       bcrypt hash / check
 internal/auth/token.go          RS256 issue / verify
 internal/store/store.go         PostgreSQL access (pgxpool)
@@ -110,3 +112,11 @@ go test ./...
 gofmt -l .; go vet ./...
 ```
 `gofmt -l .` must print nothing (it lists badly formatted files; fix them with `gofmt -w .`).
+
+## Container
+
+`Dockerfile`: built with `golang:1.27.4-alpine3.24` (static binary, `CGO_ENABLED=0`), run on `gcr.io/distroless/static:nonroot` pinned by digest: uid 65532, no shell, read-only root FS, port 8080. `schema.sql` is embedded in the binary.
+
+Healthcheck: distroless has no curl, so the image's `HEALTHCHECK` runs `/app healthcheck`: the binary itself GETs `http://127.0.0.1:$PORT/readyz` (2 s timeout) and exits 0 on 200, else 1 (`healthcheck.go`, tested in `healthcheck_test.go`; ADR-043). Kubernetes uses its own HTTP probe instead.
+
+In docker compose (README.md "Run locally") the keys are compose secrets: `JWT_PRIVATE_KEY_FILE=/run/secrets/jwt_private_key`, `JWT_PUBLIC_KEY_FILE=/run/secrets/jwt_public_key` (from the git-ignored `keys/` at the repo root), and the database login `user_svc` owns database `users`.

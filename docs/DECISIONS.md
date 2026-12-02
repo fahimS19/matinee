@@ -45,6 +45,8 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 039 | Branch names `<type>/RM-<ticket>-<desc>`; LF line endings for Go and shell files | Accepted |
 | 040 | notification-svc: quorum queue with delivery limit, reject-based retry, in-memory dedupe | Accepted |
 | 041 | Frontend keeps the login token in `sessionStorage` | Accepted |
+| 042 | Python transitive dependencies locked with `constraints.txt` | Accepted |
+| 043 | Container images and the local compose stack | Accepted |
 
 ---
 
@@ -366,6 +368,7 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
   - A hand-made classic queue with the same name makes the declaration fail (`PRECONDITION_FAILED`) until it is deleted. The booking-svc README no longer recommends binding by hand.
   - Messages in the DLQ stay there until someone moves or re-publishes them; the "DLQ not empty" alert (§5) covers this.
   - The queue only exists after notification-svc first connects; events published before that are dropped by the exchange. Fixed in Phase 2 by a RabbitMQ definitions file loaded at broker start.
+  - **Amended by ADR-043:** fixed earlier, with the compose stack. The definitions file is imported through the management API by a one-shot step before booking-svc starts, not with `load_definitions`.
   - A quorum queue uses a bit more memory and disk than a classic one; negligible at a few messages a minute.
 
 ## ADR-041 Frontend keeps the login token in `sessionStorage`
@@ -377,3 +380,42 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
   - Any script on the page can read `sessionStorage`, so an XSS bug could steal a token (valid up to 60 min). Accepted for this demo; React escapes rendered text and there is no third-party script.
   - The real fix is an `httpOnly`, `Secure`, `SameSite=Strict` cookie set by user-svc, which scripts can't read. It needs a cookie-based login, booking-svc reading the cookie, and CSRF protection: a new ADR if it is ever done.
   - Each tab logs in separately.
+
+## ADR-042 Python transitive dependencies locked with `constraints.txt`
+- **Problem:** `pyproject.toml` pins only the direct dependencies of payment-svc and notification-svc. Their own dependencies (pydantic, starlette, anyio, …) float, so two image builds on different days could contain different code (BUILD_PLAN open item, due with the Dockerfiles).
+- **Options:** Leave them unlocked; a `constraints.txt` from `pip freeze`; a hash-checked lock file from pip-tools or uv.
+- **Decision:** Each Python service with dependencies commits a `constraints.txt` with every runtime package at an exact version. It is produced by `pip freeze` in a clean Linux `python:3.14.10-slim-trixie` container after `pip install .` (the command is in the file's header). The Dockerfile installs with `pip install -c constraints.txt .`. data-generator has no dependencies, so it has no file.
+- **Why:** Plain pip, no extra tool to install or explain. Freezing inside the same Linux image as the runtime gives the Linux package set (a Windows freeze can differ, e.g. `colorama`). `pyproject.toml` stays the place where direct dependencies are chosen.
+- **Consequences:**
+  - No hashes: integrity relies on PyPI over HTTPS plus the Trivy scan. pip-tools/uv with `--require-hashes` is the upgrade path if that is ever needed.
+  - Changing a dependency means regenerating the file in the same commit; a stale file fails the build with a version conflict, which is visible.
+  - The developer `.venv` (`pip install -e ".[dev]"`) is not constrained; CI uses the image build.
+
+## ADR-043 Container images and the local compose stack
+- **Problem:** Every component needs an image (§2.2: multi-stage, non-root, read-only root FS, pinned), and the whole app must run locally as it will in Kubernetes: one gateway, one PostgreSQL with a login per service, the RabbitMQ topology present before the first event, and no secret in a file. Some details were open:
+  - how Docker checks a distroless Go image that has no shell or curl;
+  - how the RabbitMQ topology is created without putting a password in the definitions file;
+  - which MongoDB login catalog-svc uses;
+  - where the files that Phase 2 will reuse live.
+- **Options:**
+  - Go health: no Docker healthcheck; the `distroless :debug` variant (has busybox); a `healthcheck` subcommand in the binary.
+  - Topology: `load_definitions` at boot; definitions with a user and a password hash; a one-shot import through the management API.
+  - Mongo login: the root user; a dedicated login.
+- **Decision:**
+  - Go: `user-svc healthcheck` / `booking-svc healthcheck` makes a GET to `127.0.0.1:$PORT/readyz` (2 s timeout) and exits 0 or 1 (`healthcheck.go`, unit-tested). It is the image's `HEALTHCHECK`. The distroless base is pinned by digest because its `:nonroot` tag moves.
+  - RabbitMQ: `deploy/platform/rabbitmq/definitions.json` (no users) is imported by `import-definitions.sh`, a POST to `/api/definitions` from a one-shot container, after the broker is healthy. booking-svc and notification-svc wait for it to complete. The login comes from `RABBITMQ_DEFAULT_USER`/`PASS` (env, `.env` locally, a Secret later). The broker runs as the image's `rabbitmq` user.
+  - MongoDB: login `catalog_svc` with `readWrite` on `catalog`, created by `deploy/platform/mongo/init-catalog-user.js`; root is used by the init only.
+  - PostgreSQL: `deploy/platform/postgres/init-databases.sh` creates the three databases owned by their logins, revokes `CONNECT` from `PUBLIC`, and gives `etl_reader` `SELECT` through default privileges.
+  - Gateway: a Traefik container (`traefik:v3.8.0`, to match k3s's bundled version in Phase 2) with file-provider routes in `deploy/compose/traefik-routes.yml` mirroring the HTTPRoutes (ADR-034). Only `127.0.0.1:8000` (gateway), `8025` (Mailpit UI) and `15672` (RabbitMQ UI) are published.
+  - Secrets: passwords only in the git-ignored `.env` (`.env.example` committed), JWT keys in git-ignored `keys/` as compose secrets (read-only, private key only in user-svc); `scripts/new-local-secrets.ps1` creates both.
+  - Our containers: `read_only`, `no-new-privileges`, `cap_drop: ALL`; tmpfs only where needed (frontend `/tmp`). The catalog seed is a one-shot container of the catalog-svc image; the data-generator is under compose profile `tools`.
+- **Why:**
+  - The subcommand is 30 lines of standard library, keeps the runtime image free of a shell, and gives Docker a real readiness signal, so `depends_on: service_healthy` works.
+  - `load_definitions` was tried first: RabbitMQ 4.4 then logs "Will not seed default virtual host and user: have definitions to load", so no login existed. A password hash in the file would be a secret in Git. The API import keeps the file secret-free and is idempotent.
+  - A dedicated Mongo login enforces "data owned per service" as ADR-005 does for PostgreSQL.
+  - Files under `deploy/platform/` are reused unchanged by the Phase 2 StatefulSets (ConfigMaps, a Job or init container for the import).
+- **Consequences:**
+  - The topology exists only once the import has run; in Kubernetes the import must also run before booking-svc (Job + readiness ordering or an init container).
+  - Init scripts run only on an empty volume: changing a password in `.env` later needs `docker compose down -v` locally (data lost) or an `ALTER ROLE` by hand.
+  - Running the healthcheck as root through `docker exec` created `.erlang.cookie` as root on a fresh volume and crashed the broker once, hence `user: rabbitmq`.
+  - On Linux hosts the private key file (mode 600) must be made readable for uid 65532 (`chmod 644`, local dev key only).

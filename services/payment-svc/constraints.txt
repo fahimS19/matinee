@@ -1,0 +1,22 @@
+# Exact versions of every runtime dependency, direct and transitive (ADR-042).
+# Used by the Dockerfile: pip install -c constraints.txt .
+# Regenerate after changing dependencies in pyproject.toml (from the repo root):
+#   docker run --rm -v "${PWD}/services/payment-svc:/src:ro" python:3.14.10-slim-trixie sh -c "cp -r /src /tmp/s && rm -rf /tmp/s/.venv && python -m venv /tmp/v && /tmp/v/bin/pip install -q /tmp/s && /tmp/v/bin/pip freeze --exclude payment-svc"
+annotated-doc==0.0.7
+annotated-types==0.8.0
+anyio==4.16.0
+click==8.5.1
+fastapi==0.165.0
+h11==0.16.0
+idna==3.20
+opentelemetry-api==1.45.3
+prometheus_client==0.26.0
+psycopg==3.3.9
+psycopg-binary==3.3.9
+psycopg-pool==3.3.3
+pydantic==2.14.4
+pydantic_core==2.50.5
+starlette==1.10.0
+typing-inspection==0.4.5
+typing_extensions==4.16.0
+uvicorn==0.55.0
