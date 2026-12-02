@@ -1,0 +1,391 @@
+/* All styles of the app. Mobile first: works from ~360 px wide. */
+:root {
+  --bg: #14141a;
+  --panel: #1f1f28;
+  --text: #f2f2f5;
+  --muted: #a3a3b2;
+  --accent: #e8b84a;
+  --danger: #e5675f;
+  --ok: #5ec27a;
+  --seat-free: #3c6e8f;
+  --seat-held: #8a6d2f;
+  --seat-booked: #4a4a55;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  line-height: 1.45;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+a {
+  color: var(--accent);
+}
+
+main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+h1 {
+  font-size: 1.6rem;
+  margin: 0.5rem 0;
+}
+
+h2 {
+  font-size: 1.15rem;
+  margin: 1.5rem 0 0.5rem;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  padding: 0.55rem 1rem;
+  border: 1px solid var(--muted);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #1a1a1a;
+  font-weight: 600;
+}
+
+button.link {
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+input {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+  padding: 0.55rem;
+  border: 1px solid var(--muted);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+}
+
+label {
+  display: block;
+  margin-bottom: 0.9rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  margin-top: 0.75rem;
+}
+
+/* Header */
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  background: var(--panel);
+}
+
+.top nav {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+}
+
+.brand {
+  font-weight: 700;
+  font-size: 1.25rem;
+  text-decoration: none;
+}
+
+.user {
+  color: var(--muted);
+}
+
+/* Messages */
+.error {
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
+  margin: 1rem 0;
+  background: rgba(229, 103, 95, 0.1);
+}
+
+.error p {
+  margin: 0 0 0.25rem;
+}
+
+.request-id {
+  font-size: 0.85rem;
+  color: var(--muted);
+  word-break: break-all;
+}
+
+.notice {
+  color: var(--ok);
+}
+
+.hint {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.error-text {
+  color: var(--danger);
+}
+
+/* Movies */
+.movie-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 1rem;
+}
+
+.movie-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.poster {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: 6px;
+}
+
+.poster-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.75rem;
+  text-align: center;
+  font-weight: 700;
+  color: #fff;
+}
+
+.movie-head {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 1rem;
+  align-items: start;
+}
+
+/* Days and shows */
+.days {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
+}
+
+.day {
+  flex: none;
+  padding: 0.45rem 0.75rem;
+  border: 1px solid var(--muted);
+  border-radius: 6px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.day.current {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #1a1a1a;
+}
+
+.shows {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.show {
+  display: flex;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.show.started {
+  opacity: 0.5;
+}
+
+/* Seats */
+.seat-area {
+  overflow-x: auto; /* wide halls scroll sideways on a phone */
+  margin: 1rem 0;
+}
+
+.screen {
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--muted);
+  border-top: 3px solid var(--muted);
+  border-radius: 50% 50% 0 0 / 12px 12px 0 0;
+  padding-top: 0.25rem;
+  margin: 0 auto 1rem;
+  min-width: 280px;
+}
+
+.seat-grid {
+  display: grid;
+  gap: 4px;
+  min-width: 280px;
+}
+
+.row-label {
+  align-self: center;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.seat {
+  display: inline-block;
+  min-width: 24px;
+  min-height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 5px 5px 2px 2px;
+  font-size: 0.7rem;
+  color: #fff;
+}
+
+.seat-available {
+  background: var(--seat-free);
+}
+
+.seat-selected {
+  background: var(--accent);
+  color: #1a1a1a;
+  font-weight: 700;
+}
+
+.seat-held {
+  background: var(--seat-held);
+}
+
+.seat-booked {
+  background: var(--seat-booked);
+  text-decoration: line-through;
+}
+
+button.seat:disabled {
+  opacity: 1; /* held/booked colours carry the meaning, not fading */
+}
+
+.legend {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  font-size: 0.85rem;
+}
+
+.legend .seat {
+  width: 18px;
+  min-width: 18px;
+  min-height: 18px;
+  vertical-align: middle;
+}
+
+/* Checkout and bookings */
+.countdown {
+  font-weight: 600;
+}
+
+.countdown.urgent {
+  color: var(--danger);
+}
+
+.card-form,
+.narrow {
+  max-width: 420px;
+}
+
+.bookings {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.bookings a {
+  display: block;
+  padding: 0.75rem 1rem;
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.booking p {
+  margin: 0.15rem 0;
+}
+
+.status {
+  font-size: 0.75rem;
+  padding: 0.1rem 0.4rem;
+  border-radius: 4px;
+  background: var(--seat-booked);
+}
+
+.status-confirmed {
+  background: var(--ok);
+  color: #1a1a1a;
+}
+
+.status-failed {
+  background: var(--danger);
+  color: #1a1a1a;
+}
+
+@media (max-width: 480px) {
+  .movie-head {
+    grid-template-columns: 90px 1fr;
+  }
+
+  .seat {
+    min-width: 22px;
+    font-size: 0.6rem;
+  }
+}

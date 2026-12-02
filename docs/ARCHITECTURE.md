@@ -118,6 +118,8 @@ booking-svc
 | GET    | `/api/booking/bookings`             | JWT. `200 [booking]`, the caller's bookings, newest first                           |
 | GET    | `/api/booking/bookings/{bookingId}` | JWT. `200` booking; someone else's or unknown → `404 NOT_FOUND`                     |
 
+Frontend use of this API (details in services/frontend/README.md): relative `/api/...` paths only (same origin through the Gateway; the Vite dev proxy locally), a new `X-Request-ID` on every call, shown to the user as "quote this id" in every error message. Error handling: `SEAT_TAKEN` → reload the seat map; `HOLD_EXPIRED` → back to the seats; `PAYMENT_DECLINED` → stay on checkout and hold the same seats again (booking-svc released the hold); `401` on a call with a token → drop the token, log in, return; `DEPENDENCY_UNAVAILABLE` / 5xx / no answer → "try again". The token is kept in `sessionStorage` (ADR-041).
+
 Booking JSON: `{id, userId, showId, movieId, movieTitle, showStartsAt, seats, seatCount, amountCents, currency, status, paymentId, createdAt, updatedAt}`. Times are RFC 3339 UTC. `paymentId` is `null` until payment-svc answers. A `FAILED` booking has `seats: []` (its seat rows are deleted, §2.6), while `seatCount` keeps the count. Seat ids are in hall order (`A2` before `A10`). Missing or invalid token → `401 UNAUTHORIZED`. The card number is passed only to payment-svc: booking-svc never stores, logs or returns it.
 
 payment-svc (cluster-internal, reachable only from booking-svc)
