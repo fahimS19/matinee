@@ -115,6 +115,28 @@ func (a *api) createHold(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Two checks, because they guard different things: booking_seats catches
+	// seats that are already booked (Redis knows nothing about them), and
+	// SET NX in Holds.Create stops two holds racing for the same free seat.
+	// A booking can still commit after this read, so UNIQUE(show_id, seat_id)
+	// at booking time stays the final guard against double booking.
+	booked, err := a.Bookings.BookedSeats(r.Context(), show.ID)
+	if err != nil {
+		a.internalError(w, r, "read booked seats", err)
+		return
+	}
+	var alreadyBooked []string
+	for _, seat := range seats {
+		if slices.Contains(booked, seat) {
+			alreadyBooked = append(alreadyBooked, seat)
+		}
+	}
+	if len(alreadyBooked) > 0 { // nothing has been written to Redis yet
+		a.metrics.holds.WithLabelValues("seat_taken").Inc()
+		writeError(w, http.StatusConflict, "SEAT_TAKEN", "seats already booked: "+strings.Join(alreadyBooked, ", "))
+		return
+	}
+
 	hold := holds.Hold{ID: newUUID(), UserID: user.Subject, ShowID: show.ID, Seats: seats}
 	err = a.Holds.Create(r.Context(), hold)
 	if errors.Is(err, holds.ErrSeatTaken) {

@@ -137,6 +137,33 @@ func TestCreateHoldAllOrNothing(t *testing.T) {
 	}
 }
 
+func TestCreateHoldBookedSeat(t *testing.T) {
+	env := newTestEnv(t)
+	if _, err := env.store.CreatePending(t.Context(), store.Booking{UserID: userB, ShowID: showID, Seats: []string{"C5"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// C5 is booked: the whole hold is refused, the message names C5 only,
+	// and no seat key is written for C5 or C6.
+	rec := env.do(http.MethodPost, "/api/booking/holds", userA, map[string]any{"showId": showID, "seats": []string{"C6", "C5"}})
+	var body struct {
+		Error struct{ Code, Message string }
+	}
+	decode(t, rec, &body)
+	if rec.Code != http.StatusConflict || body.Error.Code != "SEAT_TAKEN" {
+		t.Fatalf("got %d %s, want 409 SEAT_TAKEN", rec.Code, rec.Body)
+	}
+	if body.Error.Message != "seats already booked: C5" {
+		t.Errorf("message = %q, want it to name C5 only", body.Error.Message)
+	}
+	holders, _ := env.holds.Holders(t.Context(), showID, []string{"C5", "C6"})
+	if holders[0] != "" || holders[1] != "" {
+		t.Errorf("holders = %q, want no seat keys", holders)
+	}
+
+	env.hold(userA, "C6") // the free seat alone can still be held
+}
+
 func TestDeleteHold(t *testing.T) {
 	env := newTestEnv(t)
 	holdID := env.hold(userA, "D1")

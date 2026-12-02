@@ -29,6 +29,7 @@ JWT means header `Authorization: Bearer <token>` from user-svc's login. A missin
 
 **Hold**
 - Request: 1–6 seats, no duplicates, every seat in the hall, and the show must not have started (`400 VALIDATION_ERROR`). An unknown show gets `404`.
+- Any seat that already has a `booking_seats` row → `409 SEAT_TAKEN` with `"seats already booked: C5, …"`, and nothing is written to Redis. A booking can still commit after this check, so `UNIQUE(show_id, seat_id)` at booking time stays the final guard.
 - For each seat: `SET seat:{showId}:{seatId} <holdId> NX EX 300`. If any seat is already held, the seats taken by this request are released and the answer is `409 SEAT_TAKEN`, so a hold is all-or-nothing.
 - Then `hold:{holdId}` = `{"userId","showId","seats"}` is stored with the same 300 s TTL. Seats are kept in hall order (`A2` before `A10`).
 
@@ -216,6 +217,7 @@ Hold the same seat twice (`201`, then `409 SEAT_TAKEN`), then release it:
 $first = Call Post "$B/holds" @{ showId = $show.id; seats = @("E1") } $token; $first
 Call Post "$B/holds" @{ showId = $show.id; seats = @("E1", "E2") } $token                # 409 SEAT_TAKEN (E2 not held either)
 Call Delete "$B/holds/$(($first.Substring(4) | ConvertFrom-Json).holdId)" $null $token  # 204
+Call Post "$B/holds" @{ showId = $show.id; seats = @("C5", "C7") } $token                # 409 SEAT_TAKEN "seats already booked: C5" (C7 not held)
 ```
 My bookings (newest first: the `FAILED` one, then the `CONFIRMED` one) and validation:
 ```powershell
@@ -251,6 +253,7 @@ go test -count=1 -v -run Integration ./...
 ```
 - **Redis:** 20 goroutines hold the same seat at once and exactly one wins. Releasing with a stale hold id leaves the other hold's seat alone.
 - **PostgreSQL:** a second booking of the same seat is stopped by `UNIQUE(show_id, seat_id)`, and nothing of it is left behind. Confirming writes the outbox row with the exact payload text.
+- **Both** (needs both variables): a seat booked in PostgreSQL cannot be held through the HTTP handler (`409 SEAT_TAKEN`), and no seat key is written to Redis.
 - The tests clean up their rows and keys.
 
 Lint:

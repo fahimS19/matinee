@@ -112,7 +112,7 @@ booking-svc
 | Method | Path                                | Notes                                                                               |
 | ------ | ----------------------------------- | ----------------------------------------------------------------------------------- |
 | GET    | `/api/booking/shows/{showId}/seats` | Public. `200 {showId, layout:{rows, seatsPerRow}, seats:[{id, state}]}`, state `AVAILABLE` / `HELD` / `BOOKED`; `404 NOT_FOUND`; `503 DEPENDENCY_UNAVAILABLE` (catalog down) |
-| POST   | `/api/booking/holds`                | JWT. `{showId, seats:["C5","C6"]}` → `201 {holdId, expiresAt}` (RFC 3339 UTC); `400 VALIDATION_ERROR` (1–6 seats, no duplicates, seats in the hall, show not started); `404 NOT_FOUND` (unknown show); `409 SEAT_TAKEN` |
+| POST   | `/api/booking/holds`                | JWT. `{showId, seats:["C5","C6"]}` → `201 {holdId, expiresAt}` (RFC 3339 UTC); `400 VALIDATION_ERROR` (1–6 seats, no duplicates, seats in the hall, show not started); `404 NOT_FOUND` (unknown show); `409 SEAT_TAKEN` (a seat is already held or booked) |
 | DELETE | `/api/booking/holds/{holdId}`       | JWT. Release own hold → `204`; unknown, expired or someone else's → `404 NOT_FOUND` |
 | POST   | `/api/booking/bookings`             | JWT. `{holdId, cardNumber}` (13–19 digits) → `201` booking (`CONFIRMED`); `400 VALIDATION_ERROR`; `402 PAYMENT_DECLINED`; `404 NOT_FOUND` (someone else's hold); `409 HOLD_EXPIRED` / `409 SEAT_TAKEN`; `503 DEPENDENCY_UNAVAILABLE` (catalog or payment unreachable) |
 | GET    | `/api/booking/bookings`             | JWT. `200 [booking]`, the caller's bookings, newest first                           |
@@ -243,7 +243,7 @@ sequenceDiagram
 Rules:
 
 - Seat state = all seats of the hall − rows in `booking_seats` − keys in Redis.
-- Hold: if any `SET NX` fails, release the seats already taken in this request and return `409 SEAT_TAKEN`.
+- Hold: first, if any requested seat has a `booking_seats` row, return `409 SEAT_TAKEN` naming those seats, with nothing written to Redis. Then, if any `SET NX` fails, release the seats already taken in this request and return `409 SEAT_TAKEN`. A booking can still commit after the check, so `UNIQUE(show_id, seat_id)` at booking time stays the final guard.
 - Booking: `UNIQUE(show_id, seat_id)` is the final guard against double booking.
 - Payment declined → booking `FAILED`, its `booking_seats` rows deleted, hold released, `402`.
 - Payment call timeout → retry once with the same idempotency key; payment-svc returns the stored result for a known key.
