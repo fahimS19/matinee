@@ -11,6 +11,8 @@ dependencies = [
     "fastapi==0.165.0",
     "uvicorn==0.55.0",
     "prometheus-client==0.26.0",
+    "psycopg[binary]==3.3.9",
+    "psycopg-pool==3.3.3",
 ]
 
 [project.optional-dependencies]
@@ -22,6 +24,9 @@ dev = [
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+payment_svc = ["schema.sql"]  # read at startup (ADR-035), so it must ship with the package
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

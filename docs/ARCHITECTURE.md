@@ -29,7 +29,7 @@ Trainee ID: `30246` (name prefix `trainee-30246-matinee-`). Placeholder used thr
 | `user-svc`         | Register, login, issue JWT                         | Go (`net/http`, `pgx`, `golang-jwt`)                    | PostgreSQL db `users`            | `/api/users`           |
 | `catalog-svc`      | Movies, halls, shows (times, price, seat layout)   | Node.js 24 LTS + TypeScript (Fastify, `mongodb` driver) | MongoDB db `catalog`             | `/api/catalog`         |
 | `booking-svc`      | Seat map, seat holds, bookings                     | Go (`net/http`, `pgx`, `go-redis`, `amqp091-go`)        | PostgreSQL db `bookings` + Redis | `/api/booking`         |
-| `payment-svc`      | Mock payment (approve / decline), idempotent       | Python 3.14 (FastAPI, `psycopg` 3)                      | PostgreSQL db `payments`         | **No** — internal only |
+| `payment-svc`      | Mock payment (approve / decline), idempotent       | Python 3.14 (FastAPI, `psycopg` 3 + `psycopg_pool`)     | PostgreSQL db `payments`         | **No** — internal only |
 | `notification-svc` | Background: send e-ticket on `booking.confirmed`   | Python 3.14 (`pika`)                                    | — (stateless)                    | **No** — consumer only |
 
 Supporting code (not business services):
@@ -119,12 +119,16 @@ booking-svc
 
 payment-svc (cluster-internal, reachable only from booking-svc)
 
-| Method | Path                    | Notes                                                                                                               |
-| ------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| POST   | `/payments`             | `{idempotencyKey, bookingId, userId, amountCents, currency, cardNumber}` → `{paymentId, status: APPROVED/DECLINED}` |
-| GET    | `/payments/{paymentId}` |                                                                                                                     |
+| Method | Path                    | Notes                                                                                                                                                                                                  |
+| ------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| POST   | `/payments`             | `{idempotencyKey, bookingId, userId, amountCents, currency, cardNumber}` → `201 {paymentId, status: APPROVED/DECLINED}` for a new key; `200` same body for a repeat; `409 IDEMPOTENCY_CONFLICT`; `400 VALIDATION_ERROR` |
+| GET    | `/payments/{paymentId}` | `200 {paymentId, bookingId, userId, amountCents, currency, cardLast4, status, createdAt}` (RFC 3339 UTC); `404 NOT_FOUND`                                                                             |
 
-Mock rule: every card is approved except test card `4000000000000002` (declined). Only the last 4 digits are stored.
+Mock rule: every card is approved except test card `4000000000000002` (declined). A decline is a normal `201`, not an error. Only the last 4 digits are stored; the full number is never stored, returned or logged.
+
+- Validation: ids (`idempotencyKey`, `bookingId`, `userId`) 1–100 characters after trimming; `amountCents` integer > 0; `currency` = `BDT`; `cardNumber` a string of 13–19 digits.
+- Idempotency: `INSERT … ON CONFLICT (idempotency_key) DO NOTHING RETURNING`, then read the existing row, so simultaneous requests with one key create one row. A repeat is "the same body" when `bookingId`, `userId`, `amountCents`, `currency` and the card's last 4 digits match (the full number is not stored, so it cannot be compared).
+- No JWT: the service is internal; NetworkPolicy limits callers to booking-svc.
 
 ### 2.5 Data model
 
