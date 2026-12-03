@@ -125,8 +125,17 @@ npm run build
 
 Tests (Vitest, node environment, no DOM library): the api module with a stubbed `fetch` (token header, `X-Request-ID`, error body → `ApiError`, non-JSON error, network failure, 401 handler, UUID fallback); pure helpers (hash routes, seat ids from the layout, hall order, 6-seat limit, Dhaka days/times, BDT, countdown, error code → message, session expiry); `renderToString` of the seat grid, the movie list and the error box.
 
+## Container
+
+`Dockerfile`: `node:24.23.0-alpine3.24` runs `npm ci` and `npm run build`, then `nginxinc/nginx-unprivileged:1.31.7-alpine3.24` (uid 101, port 8080) serves `dist/` with `nginx.conf`:
+- `GET /healthz` → `200 {"status":"ok"}` (the image's `HEALTHCHECK`);
+- one JSON log line per request, with the `X-Request-ID` the app sent;
+- `/assets/…` cached for a year (Vite puts a hash in the names); `/posters/…` and `/assets/…` give a plain 404 when missing;
+- every other unknown path → `index.html` (SPA fallback for a mistyped or bookmarked path; the app itself only uses hash routes);
+- no proxying: `/api/...` is routed by the gateway before nginx.
+
+Runs with a read-only root FS; only `/tmp` is a tmpfs (nginx's pid and temp files). In the compose stack: http://localhost:8000 (README.md "Run locally").
+
 ## Later (not in this service yet)
 
-- nginx (`nginx-unprivileged`, port 8080) serving `dist/`, with `/healthz`. No SPA fallback is needed (hash routes), so a missing file such as `/posters/…` can be a plain 404.
-- Dockerfile (multi-stage: `npm ci` + `npm run build`, then nginx; non-root, read-only root FS).
 - Poster image files (`/posters/mv-00N.jpg`).

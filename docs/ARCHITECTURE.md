@@ -56,7 +56,7 @@ Features are intentionally minimal. No admin UI: catalog data is loaded by a see
 | Timeouts   | Outgoing HTTP: 2 s timeout, 1 retry with backoff, only for idempotent or idempotency-keyed calls                                                                                                                                                                                 |
 | Errors     | JSON `{ "error": { "code": "SEAT_TAKEN", "message": "..." } }` with correct HTTP status                                                                                                                                                                                          |
 | Tests      | Unit tests for core logic in every service (Go `testing`, Vitest, pytest)                                                                                                                                                                                                        |
-| Image      | Multi-stage build, non-root user, read-only root filesystem, pinned base image tag (never `latest`). Go → `gcr.io/distroless/static:nonroot`; Node → `node:24-alpine` (non-root) or distroless; Python → `python:3.14-slim` (non-root); frontend → `nginxinc/nginx-unprivileged` |
+| Image      | Multi-stage build, non-root user, read-only root filesystem, pinned base image tag (never `latest`). Go → `golang:1.27.4-alpine3.24` build, `gcr.io/distroless/static:nonroot` pinned by digest (uid 65532); Node → `node:24.23.0-alpine3.24` (user `node`); Python → `python:3.14.10-slim-trixie` (uid 10001, venv in `/opt/venv`, deps from `constraints.txt`, ADR-042); frontend → `nginxinc/nginx-unprivileged:1.31.7-alpine3.24` (uid 101, tmpfs `/tmp` only). Every image has a `HEALTHCHECK` on `/readyz` (frontend `/healthz`); the Go binaries check themselves with `<binary> healthcheck` because distroless has no shell or curl (ADR-043). Kubernetes uses its own HTTP probes |
 | API prefix | Each service serves its full public prefix (e.g. booking-svc serves `/api/booking/...`); the gateway does no path rewriting                                                                                                                                                      |
 | Schema     | Services that own a PostgreSQL database embed one idempotent `schema.sql` (`CREATE TABLE IF NOT EXISTS …`, later changes additive only) and run it at startup, retrying every 2 s for up to 30 s, then exit. The platform creates the database and login; the service never does (ADR-035). catalog-svc (MongoDB) follows the same rule for its indexes (`createIndexes`, idempotent) |
 
@@ -146,6 +146,7 @@ Mock rule: every card is approved except test card `4000000000000002` (declined)
 | `payments` | `payment_svc` | `payments(id uuid pk, idempotency_key UNIQUE, booking_id, user_id, amount_cents, currency, card_last4, status, created_at)`                                                                                                                 |
 
 - Extra login `etl_reader`: read-only on `bookings` (used by the data export).
+- Databases and logins are created once, on an empty data directory, by `deploy/platform/postgres/init-databases.sh` (passwords from env). Each login owns its database; `CONNECT` is revoked from `PUBLIC`; `etl_reader` gets `SELECT` through default privileges on the tables booking_svc creates later.
 - Money is stored as integer minor units (`amount_cents`), currency `BDT`.
 - `bookings.updated_at` is maintained on every status change (incremental export key).
 - `movie_title` and `show_starts_at` are copied into the booking at creation (reports never need a cross-service join).
@@ -159,7 +160,7 @@ Mock rule: every card is approved except test card `4000000000000002` (declined)
 | `halls`    | `{_id, name, rows, seatsPerRow}` — capacity = rows × seatsPerRow  |
 | `shows`    | `{_id, movieId, hallId, startsAt, priceCents, currency}`          |
 
-`_id` values are stable strings from the seed (ADR-036); `startsAt` is a BSON date (UTC). Indexes: `shows {startsAt: 1}`, `shows {movieId: 1, startsAt: 1}`, created by catalog-svc at startup. Seat IDs: row letter + number, e.g. `A1` … `H10`.
+Login `catalog_svc` with `readWrite` on `catalog` only, created by `deploy/platform/mongo/init-catalog-user.js`; the root login is used only by that init (ADR-043). `_id` values are stable strings from the seed (ADR-036); `startsAt` is a BSON date (UTC). Indexes: `shows {startsAt: 1}`, `shows {movieId: 1, startsAt: 1}`, created by catalog-svc at startup. Seat IDs: row letter + number, e.g. `A1` … `H10`.
 
 **Redis** — seat holds only (nothing durable)
 
@@ -197,7 +198,9 @@ Event `booking.confirmed` (JSON, persistent message, publisher confirms):
 }
 ```
 
-Consumer side (notification-svc, ADR-040): it declares both exchanges, both queues and the bindings at every (re)connect. Prefetch 1, manual ack. Valid event → e-ticket sent → `ack`. Already handled `eventId` → `ack` without sending (in-memory set of the last 10 000 ids; a restart can cause one duplicate email, which at-least-once allows). Invalid JSON or a missing/wrong field → `reject` without requeue → DLQ at once. Send failure → wait 2 s, `reject` with requeue (not `nack`: since RabbitMQ 4.3 only `reject` counts towards the delivery limit) → after 6 attempts RabbitMQ dead-letters it (`x-death` reason `delivery_limit`). The email address is logged masked only (`f***@gmail.com`). Known gap: events published before the queue first exists are dropped by the exchange; Phase 2 adds a RabbitMQ definitions file that creates the topology at broker start.
+Consumer side (notification-svc, ADR-040): it declares both exchanges, both queues and the bindings at every (re)connect. Prefetch 1, manual ack. Valid event → e-ticket sent → `ack`. Already handled `eventId` → `ack` without sending (in-memory set of the last 10 000 ids; a restart can cause one duplicate email, which at-least-once allows). Invalid JSON or a missing/wrong field → `reject` without requeue → DLQ at once. Send failure → wait 2 s, `reject` with requeue (not `nack`: since RabbitMQ 4.3 only `reject` counts towards the delivery limit) → after 6 attempts RabbitMQ dead-letters it (`x-death` reason `delivery_limit`). The email address is logged masked only (`f***@gmail.com`).
+
+Topology at broker start (ADR-043): `deploy/platform/rabbitmq/definitions.json` holds both exchanges, both queues (same arguments as notification-svc) and both bindings, but no users. A one-shot import (`import-definitions.sh`, a POST to the management API `/api/definitions`) runs once the broker is healthy and before booking-svc and notification-svc start, so no event can be dropped for lack of a queue. It is not loaded with `load_definitions`, because then RabbitMQ 4.4 skips creating the default user, and the login must come from a Secret. `deploy/platform/rabbitmq/rabbitmq.conf` sets `vm_memory_high_watermark.absolute = 200MiB`.
 
 Publisher side (booking-svc, ADR-038): the event is written to `outbox` in the same transaction that confirms the booking. A background relay sends unpublished rows every second (persistent, `message-id` = `eventId`, `content-type: application/json`) and sets `published_at` only after the publisher confirm, so delivery is at-least-once. booking-svc declares only the exchange, when it starts; the queue, its binding and the DLX belong to notification-svc. `showStartsAt` is Asia/Dhaka (`+06:00`); `occurredAt` is UTC.
 
@@ -527,6 +530,10 @@ matinee/
 ├── deploy/
 │   ├── apps/<service>/{base,overlays/{dev,prod}}/   base: Rollout, Services, HTTPRoute, …
 │   ├── platform/              gateway, data stores, monitoring values, secrets, rollouts, network policies
+│   │   ├── postgres/          init-databases.sh (databases + logins; compose now, StatefulSet later)
+│   │   ├── mongo/             init-catalog-user.js (catalog_svc login)
+│   │   └── rabbitmq/          rabbitmq.conf, definitions.json, import-definitions.sh (topology)
+│   ├── compose/               traefik-routes.yml (local gateway routes = the HTTPRoutes)
 │   └── argocd/{dev,prod}/     app-of-apps roots
 ├── infra/
 │   ├── bootstrap/             install-k3s.sh (shared DEV/PROD), Traefik HelmChartConfig
@@ -537,10 +544,13 @@ matinee/
 ├── ci/
 │   ├── jenkins/               docker-compose, casc.yaml, plugins
 │   └── pipelines/             shared service pipeline
-└── docker-compose.yml         local run of the whole app
+├── scripts/
+│   └── new-local-secrets.ps1  keys/ (JWT pair) + .env (random passwords) for compose, both git-ignored
+├── .env.example               the compose password variables (sample values only)
+└── docker-compose.yml         local run of the whole app (README.md "Run locally")
 ```
 
-Each service folder: source, tests, `Dockerfile`, `README.md` (what it does, endpoints, env vars, how to run/test), and its `Jenkinsfile` (thin wrapper around the shared pipeline).
+Each service folder: source, tests, `Dockerfile` + `.dockerignore`, `README.md` (what it does, endpoints, env vars, how to run/test), and its `Jenkinsfile` (thin wrapper around the shared pipeline). Python services also have `constraints.txt` (ADR-042); the frontend has `nginx.conf`; the Go services have `healthcheck.go`.
 
 ---
 

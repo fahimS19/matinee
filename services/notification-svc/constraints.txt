@@ -1,0 +1,6 @@
+# Exact versions of every runtime dependency, direct and transitive (ADR-042).
+# Used by the Dockerfile: pip install -c constraints.txt .
+# Regenerate after changing dependencies in pyproject.toml (from the repo root):
+#   docker run --rm -v "${PWD}/services/notification-svc:/src:ro" python:3.14.10-slim-trixie sh -c "cp -r /src /tmp/s && rm -rf /tmp/s/.venv && python -m venv /tmp/v && /tmp/v/bin/pip install -q /tmp/s && /tmp/v/bin/pip freeze --exclude notification-svc"
+pika==1.5.0
+prometheus_client==0.26.0

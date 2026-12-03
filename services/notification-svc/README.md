@@ -84,7 +84,7 @@ Any other path returns `404` with the §2.2 error body. Every response carries `
 
 ## Known issues
 
-- **Events published before the queue exists are lost.** The exchange drops a message that no queue is bound to (booking-svc still gets a publisher confirm and marks the outbox row published). The queue is created only when notification-svc first starts, so on a brand-new RabbitMQ, bookings confirmed before that get no e-ticket. Fix in Phase 2: a RabbitMQ definitions file that creates the exchanges, queues and bindings when the broker starts.
+- **Events published before the queue exists are lost** on a bare RabbitMQ (the exchange drops a message no queue is bound to). Fixed in docker compose: `rabbitmq-init` imports `deploy/platform/rabbitmq/definitions.json` (the same topology as the table above, identical queue arguments) before booking-svc and notification-svc start (ADR-043). Verified: with notification-svc stopped, a booking's event waited in the queue and was emailed after the start. Phase 2 reuses the file.
 - **One duplicate email after a restart is possible** (in-memory dedupe, see above).
 - **pika 1.5.0 marks `BlockingConnection` as deprecated** (removal planned for pika 2.0, which is not released). It works and is pinned; the tests show the `DeprecationWarning`. See BUILD_PLAN.md open items.
 - **An old classic queue blocks startup.** If `notification.booking-confirmed` was created by hand as a classic queue (the old booking-svc walkthrough did this), the quorum declaration fails with `PRECONDITION_FAILED` and the service keeps logging `rabbitmq unavailable, will reconnect`. Delete that queue once (RabbitMQ UI → Queues → delete, or the `Invoke-RestMethod -Method Delete` line in the walkthrough).
@@ -201,3 +201,9 @@ docker start matinee-mailpit
 In the RabbitMQ UI, `notification.booking-confirmed.dlq` → *Get messages* shows the event with header `x-death` → `reason: delivery_limit`. Nothing moves messages back from the DLQ automatically; that is a manual decision (RabbitMQ UI *Move messages* with the shovel plugin, or re-publish).
 
 *Optional: RabbitMQ down.* `docker stop matinee-rabbitmq` → `/readyz` returns `503 NOT_READY` and the log shows `rabbitmq unavailable, will reconnect` with growing waits; `docker start matinee-rabbitmq` → `consuming` again, `/readyz` `200`.
+
+## Container
+
+`Dockerfile`: same layout as payment-svc (`python:3.14.10-slim-trixie`, venv from `constraints.txt` (ADR-042), uid 10001, read-only root FS, `python -m notification_svc`). `HEALTHCHECK`: Python's `urllib` on `/readyz`, so the container is healthy only while it consumes.
+
+In docker compose: `SMTP_HOST=mailpit`, `SMTP_PORT=1025`. It starts after `rabbitmq-init` has imported the topology, so its own declaration finds identical objects (a no-op). No published port.

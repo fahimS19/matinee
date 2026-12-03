@@ -1,0 +1,259 @@
+# Matinee: the whole app on one machine (README.md "Run locally").
+#   .\scripts\new-local-secrets.ps1     once: keys/ and .env (both git-ignored)
+#   docker compose up -d --build         then open http://localhost:8000
+#   docker compose --profile tools run --rm data-generator
+# Passwords come only from .env; ${VAR:?} stops compose with a message if one is missing.
+# Published ports: gateway 8000, Mailpit UI 8025, RabbitMQ UI 15672, all on 127.0.0.1 only.
+name: matinee
+
+# Settings shared by our own containers: no writes to the image's filesystem,
+# no privilege gain through setuid binaries, no Linux capabilities (none is needed
+# to listen on 8080). The images already run as non-root users.
+x-hardened: &hardened
+  read_only: true
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  restart: unless-stopped
+
+services:
+  # ---------- data stores (official images, pinned) ----------
+  postgres:
+    image: postgres:18.7-alpine3.24
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      # Read by the init script only (one login per database, ADR-005).
+      USER_SVC_DB_PASSWORD: ${USER_SVC_DB_PASSWORD:?set in .env}
+      BOOKING_SVC_DB_PASSWORD: ${BOOKING_SVC_DB_PASSWORD:?set in .env}
+      PAYMENT_SVC_DB_PASSWORD: ${PAYMENT_SVC_DB_PASSWORD:?set in .env}
+      ETL_READER_DB_PASSWORD: ${ETL_READER_DB_PASSWORD:?set in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./deploy/platform/postgres/init-databases.sh:/docker-entrypoint-initdb.d/10-init-databases.sh:ro
+    healthcheck:
+      # TCP on purpose: while the init script runs, the temporary server listens
+      # on the Unix socket only, so this stays unhealthy until init is done.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  mongo:
+    image: mongo:8.0.38-noble
+    command: ["--wiredTigerCacheSizeGB", "0.25"] # ARCHITECTURE.md §9
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set in .env}
+      CATALOG_SVC_DB_PASSWORD: ${CATALOG_SVC_DB_PASSWORD:?set in .env}
+    volumes:
+      - mongodata:/data/db
+      - ./deploy/platform/mongo/init-catalog-user.js:/docker-entrypoint-initdb.d/10-init-catalog-user.js:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  redis:
+    image: redis:8.12.0-alpine3.23
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set in .env}
+      REDISCLI_AUTH: ${REDIS_PASSWORD} # lets the healthcheck's redis-cli log in
+    # The shell reads the password from the environment, so it is not written
+    # in this file. Holds are temporary by design: no snapshots, no AOF (ADR-007).
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --save '' --appendonly no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:4.4.1-management-alpine
+    # Run as the image's rabbitmq user, so the healthcheck (docker exec) runs
+    # as that user too: as root it could create /var/lib/rabbitmq/.erlang.cookie
+    # first on an empty volume, and the broker then fails with "eacces".
+    user: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: matinee
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?set in .env}
+    volumes:
+      - rabbitmqdata:/var/lib/rabbitmq
+      - ./deploy/platform/rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/20-matinee.conf:ro
+    ports:
+      - "127.0.0.1:15672:15672" # management UI
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:v1.34.1 # fake SMTP server; the image has its own healthcheck
+    ports:
+      - "127.0.0.1:8025:8025" # web UI; SMTP 1025 stays inside the compose network
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  # ---------- one-shot: RabbitMQ topology (ADR-043) ----------
+  # Exchanges, queues and bindings exist before booking-svc can publish, so no
+  # event is dropped for lack of a queue. Same image as the broker (has busybox wget).
+  rabbitmq-init:
+    image: rabbitmq:4.4.1-management-alpine
+    entrypoint: ["sh", "/import-definitions.sh"]
+    user: rabbitmq # non-root user that exists in the image
+    environment:
+      RABBITMQ_USER: matinee
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?set in .env}
+      RABBITMQ_API: rabbitmq:15672
+    volumes:
+      - ./deploy/platform/rabbitmq/import-definitions.sh:/import-definitions.sh:ro
+      - ./deploy/platform/rabbitmq/definitions.json:/definitions.json:ro
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    restart: "no"
+
+  # ---------- one-shot: catalog seed (ADR-036) ----------
+  catalog-seed:
+    <<: *hardened
+    image: matinee-catalog-svc:local # built by catalog-svc below
+    pull_policy: never
+    command: ["node", "dist/seed.js"]
+    environment:
+      MONGODB_URI: mongodb://catalog_svc:${CATALOG_SVC_DB_PASSWORD}@mongo:27017/catalog?authSource=catalog
+    depends_on:
+      mongo: { condition: service_healthy }
+    restart: "no"
+
+  # ---------- application ----------
+  user-svc:
+    <<: *hardened
+    build: ./services/user-svc
+    image: matinee-user-svc:local
+    environment:
+      DATABASE_URL: postgres://user_svc:${USER_SVC_DB_PASSWORD}@postgres:5432/users?sslmode=disable
+      JWT_PRIVATE_KEY_FILE: /run/secrets/jwt_private_key
+      JWT_PUBLIC_KEY_FILE: /run/secrets/jwt_public_key
+    secrets: [jwt_private_key, jwt_public_key]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  catalog-svc:
+    <<: *hardened
+    build: ./services/catalog-svc
+    image: matinee-catalog-svc:local
+    environment:
+      MONGODB_URI: mongodb://catalog_svc:${CATALOG_SVC_DB_PASSWORD}@mongo:27017/catalog?authSource=catalog
+    depends_on:
+      mongo: { condition: service_healthy }
+      catalog-seed: { condition: service_completed_successfully }
+
+  payment-svc:
+    <<: *hardened
+    build: ./services/payment-svc
+    image: matinee-payment-svc:local
+    environment:
+      DATABASE_URL: postgresql://payment_svc:${PAYMENT_SVC_DB_PASSWORD}@postgres:5432/payments
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  booking-svc:
+    <<: *hardened
+    build: ./services/booking-svc
+    image: matinee-booking-svc:local
+    environment:
+      DATABASE_URL: postgres://booking_svc:${BOOKING_SVC_DB_PASSWORD}@postgres:5432/bookings?sslmode=disable
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      RABBITMQ_URL: amqp://matinee:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+      CATALOG_URL: http://catalog-svc:8080
+      PAYMENT_URL: http://payment-svc:8080
+      JWT_PUBLIC_KEY_FILE: /run/secrets/jwt_public_key # public key only (ADR-008)
+    secrets: [jwt_public_key]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq-init: { condition: service_completed_successfully }
+      catalog-svc: { condition: service_healthy }
+      payment-svc: { condition: service_healthy }
+
+  notification-svc:
+    <<: *hardened
+    build: ./services/notification-svc
+    image: matinee-notification-svc:local
+    environment:
+      RABBITMQ_URL: amqp://matinee:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+    depends_on:
+      rabbitmq-init: { condition: service_completed_successfully }
+      mailpit: { condition: service_healthy }
+
+  frontend:
+    <<: *hardened
+    build: ./services/frontend
+    image: matinee-frontend:local
+    tmpfs:
+      - /tmp # nginx-unprivileged keeps its pid file and temp files here
+
+  # ---------- gateway (ADR-034: Traefik, routes mirror the HTTPRoutes) ----------
+  gateway:
+    <<: *hardened
+    image: traefik:v3.8.0
+    user: "65532:65532" # port 8000 needs no root
+    command:
+      - --entrypoints.web.address=:8000
+      - --providers.file.filename=/etc/traefik/routes.yml
+      - --ping=true
+      - --log.format=json
+      - --accesslog=true
+      - --accesslog.format=json
+    volumes:
+      - ./deploy/compose/traefik-routes.yml:/etc/traefik/routes.yml:ro
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      frontend: { condition: service_healthy }
+      user-svc: { condition: service_healthy }
+      catalog-svc: { condition: service_healthy }
+      booking-svc: { condition: service_healthy }
+
+  # ---------- tools (only with --profile tools) ----------
+  data-generator:
+    <<: *hardened
+    profiles: [tools]
+    build: ./tools/data-generator
+    image: matinee-data-generator:local
+    environment:
+      BASE_URL: http://gateway:8000 # through the gateway, like the CronJob will
+      BOOKINGS: ${BOOKINGS:-20}
+      NEW_USERS: ${NEW_USERS:-3}
+      SEED: ${SEED:-}
+    depends_on:
+      gateway: { condition: service_healthy }
+    restart: "no"
+
+secrets:
+  jwt_private_key:
+    file: ./keys/jwt-private.pem
+  jwt_public_key:
+    file: ./keys/jwt-public.pem
+
+volumes:
+  pgdata:
+  mongodata:
+  rabbitmqdata:

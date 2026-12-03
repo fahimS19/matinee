@@ -1,0 +1,10 @@
+keys/
+.env
+.env.*
+bin/
+*.exe
+*.test
+*.out
+*.log
+Dockerfile
+.dockerignore

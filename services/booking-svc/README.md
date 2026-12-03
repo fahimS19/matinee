@@ -101,7 +101,7 @@ The service stops at startup (exit 1) if a required variable is unset, the key f
 ## Known limitations
 
 - **Payment may have succeeded although the booking failed (503).** If payment-svc approved the payment but both answers were lost (timeout, then the retry also failed), the booking is `FAILED` and the customer sees `503`. payment-svc has stored that payment under `idempotencyKey = bookingId`, so it can be found (`payments.booking_id`) and refunded by hand. booking-svc logs `payment may have succeeded` with the `booking_id`. A reconciliation job is out of scope.
-- **Events need a bound queue.** The exchange drops a message that no queue is bound to, even though the publish is confirmed. notification-svc declares and binds `notification.booking-confirmed` at its start, so this only matters before notification-svc has run once (fix planned: RabbitMQ definitions file in Phase 2).
+- **Events need a bound queue.** The exchange drops a message that no queue is bound to, even though the publish is confirmed. With docker compose (and later Kubernetes) the queue is created from `deploy/platform/rabbitmq/definitions.json` before booking-svc starts (ADR-043). Only a bare RabbitMQ container, as in the walkthrough below, still depends on notification-svc having run once.
 - **At-least-once events:** consumers must deduplicate by `eventId`.
 - **Hold vs. seat key expiry:** both expire after 300 s. A booking checks that every seat key still carries the hold's id, and `UNIQUE(show_id, seat_id)` is the final guard.
 
@@ -109,6 +109,8 @@ The service stops at startup (exit 1) if a required variable is unset, the key f
 
 ```
 main.go                          config, logger, pool + schema, Redis, clients, outbox relay, server, graceful shutdown (SIGTERM/SIGINT, max 20 s)
+healthcheck.go                  `healthcheck` subcommand for Docker's HEALTHCHECK (GET /readyz); healthcheck_test.go tests it
+Dockerfile, .dockerignore       image build (see Container)
 internal/auth/token.go           RS256 verification with the public key only
 internal/store/store.go          PostgreSQL: bookings, seats, outbox (pgxpool)
 internal/store/schema.sql        tables and indexes, embedded into the binary
@@ -261,3 +263,9 @@ Lint:
 gofmt -l .; go vet ./...
 ```
 `gofmt -l .` must print nothing.
+
+## Container
+
+Same image layout as user-svc: `golang:1.27.4-alpine3.24` build, `gcr.io/distroless/static:nonroot` (digest-pinned) runtime, uid 65532, read-only root FS, `HEALTHCHECK` = `/app healthcheck` (GETs its own `/readyz`, i.e. PostgreSQL + Redis; `healthcheck.go`, ADR-043).
+
+In docker compose (README.md "Run locally") it gets only the public key (`/run/secrets/jwt_public_key`) and starts after PostgreSQL, Redis, catalog-svc and payment-svc are healthy and `rabbitmq-init` has created the queues, so the first event already has a queue.

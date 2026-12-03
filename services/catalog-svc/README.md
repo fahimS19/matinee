@@ -135,3 +135,9 @@ npm test
 npm run lint
 ```
 `lint` runs ESLint and then the TypeScript compiler in check-only mode (`tsc --noEmit`).
+
+## Container
+
+`Dockerfile`: the build stage (`node:24.23.0-alpine3.24`) runs `npm ci`, `npm run build`, `npm prune --omit=dev`; the runtime (same base) has only `dist/`, production `node_modules` and `package.json`, runs as user `node` (uid 1000) on a read-only root FS, and starts with `node dist/server.js` (not `npm start`: npm writes to `$HOME`). `HEALTHCHECK`: busybox `wget` on `/readyz`.
+
+The seed is the same image with `node dist/seed.js`: the `catalog-seed` one-shot in docker compose, which catalog-svc waits for. In compose the login is `catalog_svc` (`readWrite` on `catalog` only, ADR-043): `MONGODB_URI=mongodb://catalog_svc:…@mongo:27017/catalog?authSource=catalog`.

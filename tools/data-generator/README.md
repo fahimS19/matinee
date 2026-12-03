@@ -175,6 +175,14 @@ Every attempt logs `"status": 502` (the Vite proxy's answer when booking-svc is 
 
 Optional: press **Ctrl+C** during a run. You'll see `stop requested`, the attempt as `"outcome": "stopped"`, `hold released` if it was holding seats, and the summary.
 
+## Container (docker compose)
+
+`Dockerfile`: `python:3.14.10-slim-trixie`, installed into `/opt/venv`, uid 10001, read-only root FS, no port and no healthcheck (it runs once). In the compose stack it is under profile `tools` and goes through the gateway (`BASE_URL=http://gateway:8000`), as the CronJob will:
+```powershell
+docker compose --profile tools run --rm data-generator; "exit code: $LASTEXITCODE"
+```
+`BOOKINGS`, `NEW_USERS` and `SEED` are taken from the shell or `.env`. Measured run: 20 attempts → 17 confirmed, 3 abandoned, exit 0, 17 e-tickets in Mailpit (http://localhost:8025).
+
 ## Later (not in this task)
 
-- Dockerfile (`python:3.14-slim`, non-root, read-only root FS) and the CronJob manifest (working hours, `BASE_URL` = the gateway inside the cluster).
+- The CronJob manifest (working hours, `BASE_URL` = the gateway inside the cluster; schedule in BUILD_PLAN open items).

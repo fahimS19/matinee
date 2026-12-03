@@ -1,0 +1,25 @@
+{
+  "vhosts": [{ "name": "/" }],
+  "exchanges": [
+    { "name": "matinee.events", "vhost": "/", "type": "topic", "durable": true, "auto_delete": false, "internal": false, "arguments": {} },
+    { "name": "matinee.dlx", "vhost": "/", "type": "topic", "durable": true, "auto_delete": false, "internal": false, "arguments": {} }
+  ],
+  "queues": [
+    {
+      "name": "notification.booking-confirmed",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-dead-letter-exchange": "matinee.dlx",
+        "x-delivery-limit": 5
+      }
+    },
+    { "name": "notification.booking-confirmed.dlq", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {} }
+  ],
+  "bindings": [
+    { "source": "matinee.events", "vhost": "/", "destination": "notification.booking-confirmed", "destination_type": "queue", "routing_key": "booking.confirmed", "arguments": {} },
+    { "source": "matinee.dlx", "vhost": "/", "destination": "notification.booking-confirmed.dlq", "destination_type": "queue", "routing_key": "booking.confirmed", "arguments": {} }
+  ]
+}

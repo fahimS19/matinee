@@ -33,6 +33,9 @@ const (
 
 func main() {
 	port := getEnv("PORT", "8080")
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		os.Exit(runHealthcheck(port)) // Docker HEALTHCHECK, see healthcheck.go
+	}
 	logger := newLogger(getEnv("LOG_LEVEL", "info"))
 
 	// Fail fast on missing configuration, before accepting any traffic.
