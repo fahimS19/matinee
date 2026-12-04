@@ -189,8 +189,8 @@ Done when: Both files are pushed; every WBS package maps to a week; holidays (16
 
 ```text
 Goal: The client can see the initial design of DEV and PROD before I build it, in words and in one picture.
-Approach: Write deliverables/TECH_SPEC_v1.md: DEV on a Vagrant VM with k3s and Jenkins, PROD on one EC2 t3a.medium with k3s built by Terraform, Argo CD in both, Argo Rollouts, Traefik Gateway API, ECR, secrets, monitoring, backups, security, data flow, naming and tags, capacity, open items. Draw the architecture diagram v1 in draw.io: the laptop with the DEV VM (Jenkins + k3s), GitHub, the AWS PROD server and its services, Databricks, and the numbered delivery flow. Export it as deliverables/architecture-v1.drawio.svg (SVG with the diagram included, so it can still be edited in draw.io) and embed it at the top of the specification.
-Done when: TECH_SPEC_v1.md and architecture-v1.drawio.svg are pushed, the diagram shows on GitHub and opens for editing in draw.io, and both follow the AWS rules (one t3a.medium, gp3 ≤ 30 GB, no NAT/EIP/LB, names and 5 tags) and list the open items.
+Approach: Write deliverables/TECH_SPEC_v1.md: DEV on a Vagrant VM with k3s and Jenkins, PROD on one EC2 t3a.medium with k3s built by Terraform, Argo CD in both, Argo Rollouts, Traefik Gateway API, ECR, secrets, monitoring, backups, security, data flow, naming and tags, capacity, open items. Draw the architecture diagram v1 in draw.io: the laptop with the DEV VM (Jenkins + k3s), GitHub, the AWS PROD server and its services, Databricks, and the numbered delivery flow. Export it as deliverables/architecture-v1.png, embed it at the top of the specification, and keep architecture-v1.drawio next to it as the editable source.
+Done when: TECH_SPEC_v1.md, architecture-v1.png and architecture-v1.drawio are pushed, the diagram shows on GitHub, the .drawio opens in draw.io, and both follow the AWS rules (one t3a.medium, gp3 ≤ 30 GB, no NAT/EIP/LB, names and 5 tags) and list the open items.
 ```
 
 #### Task 4 — Build the Redmine plan and the checkpoint 1 evidence page
@@ -463,7 +463,7 @@ Done when: Grafana shows rate, errors and duration for every service in both clu
 
 ```text
 Goal: Metrics for every service and the server are collected and shown (ADR-021).
-Approach: kube-prometheus-stack (pinned, trimmed, 3-day retention) via Argo CD in both clusters; scrape every /metrics; dashboards as code: platform overview, one per service (RED), RabbitMQ queue depth. Grafana reached by SSM port forwarding in PROD.
+Approach: kube-prometheus-stack (pinned, trimmed, 3-day retention) via Argo CD in both clusters; scrape every /metrics; Grafana runs on my laptop (WSL, Docker, ADR-044) with dashboards as code: platform overview, one per service (RED), RabbitMQ queue depth; it reads DEV Prometheus directly and PROD Prometheus through an SSM port forward.
 Done when: All targets are up in Prometheus and every dashboard shows live data from the data generator's traffic.
 ```
 

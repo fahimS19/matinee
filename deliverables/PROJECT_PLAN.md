@@ -115,7 +115,7 @@ Every choice has a decision record in [DECISIONS.md](../docs/DECISIONS.md).
 
 | Risk | Impact | Likelihood | Response |
 |---|---|---|---|
-| 4 GiB RAM on the PROD server is not enough for everything | Pods evicted, checkpoint demo fails | Medium | Memory budget per component (Tech Spec §9); measured in W2; trim Grafana first; 2 GiB swap |
+| 4 GiB RAM on the PROD server is not enough for everything | Pods evicted, checkpoint demo fails | Medium | Memory budget per component (Tech Spec §9); measured in W2; Grafana already runs on the laptop, not on the server (ADR-044); 2 GiB swap |
 | Single server = single point of failure | Full outage on server failure | Low | Status-check auto-recover, rebuild from code < 30 min, documented as known limit |
 | VirtualBox slow on top of Hyper-V | DEV work slows down | Medium | Check speed on day 1 of W2; fallback Vagrant Hyper-V provider |
 | Trainee boundary blocks a needed permission (AssumeRole, Scheduler, SNS) | Feature redesign late | Medium | Buckets proven from Terraform in W1; roles and AssumeRole proven with the first server in W2 (9 Dec); ask the trainer with the exact error |
@@ -135,7 +135,7 @@ About **13–16 USD per month** (~220 running hours): EC2 compute ~8–10, EBS 3
 |---|---|
 | Repository | One private GitHub monorepo: `services/`, `tools/`, `data/`, `deploy/`, `infra/`, `ci/`, `docs/` |
 | Branching | Short-lived branches from `main`, merged by pull request: `<type>/RM-<ticket>-<short-desc>` (e.g. `feature/RM-659341-implement-booking-service`); no force push, no history rewrite (ADR-028, 039) |
-| Commits | `<type>(<scope>): <summary> refs #<ticket>`, every commit linked to a Redmine ticket |
+| Commits | `refs #<ticket> <summary>`, every commit linked to a Redmine ticket, reference first |
 | Naming (AWS) | `trainee-30246-matinee-<type>-<role>[-<nn>]`; tags `Name`, `Owner`, `Project`, `Environment`, `CostCenter` on every resource |
 | Versioning | Image tag = 7-character git SHA (immutable); release tags `vMAJOR.MINOR.PATCH`, final `v1.0.0` on 29 Dec |
 | Code | Pinned versions (no `latest`), non-root read-only containers, `/healthz` `/readyz` `/metrics`, JSON logs, unit tests in every service |

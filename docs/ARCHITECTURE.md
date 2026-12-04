@@ -274,7 +274,7 @@ Rules:
 | Email          | Mailpit                                                                                                                                                                      | Log output                                                                                                                                                                                        |
 | Logs           | Fluent Bit → stdout aggregation / `kubectl logs`                                                                                                                             | Fluent Bit → CloudWatch Logs (7-day retention)                                                                                                                                                    |
 | Alerts         | Alertmanager → Mailpit                                                                                                                                                       | Alertmanager → SNS email                                                                                                                                                                          |
-| URLs           | `http://matinee.local`, `argocd.matinee.local`, `grafana.matinee.local`, `mailpit.matinee.local` (Windows hosts file → `192.168.56.10`); Jenkins `http://192.168.56.10:8081` | App: `https://<public-ip>/` (self-signed cert on the Gateway's HTTPS listener, HTTP → HTTPS redirect; ADR-027). Argo CD, Grafana, Prometheus: **not public**, reached through SSM port forwarding |
+| URLs           | `http://matinee.local`, `argocd.matinee.local`, `prometheus.matinee.local`, `mailpit.matinee.local` (Windows hosts file → `192.168.56.10`); Jenkins `http://192.168.56.10:8081` | App: `https://<public-ip>/` (self-signed cert on the Gateway's HTTPS listener, HTTP → HTTPS redirect; ADR-027). Argo CD, Prometheus: **not public**, reached through SSM port forwarding. Grafana runs on the laptop (ADR-044) |
 | Uptime         | When the laptop is on                                                                                                                                                        | 09:00–19:00 Asia/Dhaka, Mon–Fri (EventBridge Scheduler start/stop)                                                                                                                                |
 
 k3s settings (both): bundled Traefik and ServiceLB kept (Traefik binds 80/443 on the node) with Traefik's Gateway API provider enabled, metrics-server kept (HPA), local-path storage (PROD path on the data volume), NetworkPolicy enforcement on (built in).
@@ -287,7 +287,7 @@ k3s settings (both): bundled Traefik and ServiceLB kept (Traefik binds 80/443 on
 | `GatewayClass` `traefik`        | created by the Traefik chart                            | —                                                                                                                                                                                                       |
 | `Gateway` `matinee-gateway`     | `deploy/platform/gateway/`, namespace `platform`        | DEV: listener `http` (port 8000). PROD: `http` (8000) + `https` (8443, TLS terminate, Secret `matinee-tls`). Routes allowed from namespaces labelled `matinee.io/gateway-access: "true"`                |
 | `HTTPRoute` per exposed service | `deploy/apps/<service>/base/httproute.yaml`             | `/` → frontend, `/api/users` → user-svc, `/api/catalog` → catalog-svc, `/api/booking` → booking-svc; `PathPrefix`, no rewrite; backendRefs = stable + canary Service (weights managed by Argo Rollouts) |
-| Admin `HTTPRoute`s (DEV only)   | `deploy/platform/gateway/dev/`                          | hosts `argocd.matinee.local`, `grafana.matinee.local`, `mailpit.matinee.local`                                                                                                                          |
+| Admin `HTTPRoute`s (DEV only)   | `deploy/platform/gateway/dev/`                          | hosts `argocd.matinee.local`, `prometheus.matinee.local`, `mailpit.matinee.local`                                                                                                                         |
 
 Listener ports 8000/8443 are Traefik's entrypoint ports inside the pod; ServiceLB publishes them on the node as 80/443. `payment-svc` and `notification-svc` have no `HTTPRoute`.
 
@@ -297,7 +297,7 @@ Listener ports 8000/8443 are Traefik's entrypoint ports inside the pod; ServiceL
 | --------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `matinee`       | frontend, user-svc, catalog-svc, booking-svc, payment-svc, notification-svc, data-generator CronJob, data-export CronJob |
 | `data`          | PostgreSQL, MongoDB, Redis, RabbitMQ (own StatefulSets, official images), backup CronJobs                                |
-| `monitoring`    | Prometheus, Alertmanager, Grafana, node-exporter, kube-state-metrics, Fluent Bit                                         |
+| `monitoring`    | Prometheus, Alertmanager, node-exporter, kube-state-metrics, Fluent Bit (PROD). Grafana is not in the cluster (ADR-044)  |
 | `argocd`        | Argo CD (no Dex, no notifications controller, no ApplicationSet controller)                                              |
 | `argo-rollouts` | Argo Rollouts controller                                                                                                 |
 | `platform`      | `matinee-gateway` Gateway (+ `matinee-tls` in PROD), External Secrets Operator (PROD), Sealed Secrets controller (DEV)   |
@@ -342,7 +342,7 @@ flowchart TB
 | VPC                      | One VPC in the assigned CIDR; one public subnet; internet gateway; route table; free S3 gateway endpoint                                                               |
 | Why public subnet        | No NAT gateway allowed, and customers must reach the app. Exposure is limited by the security group                                                                    |
 | Security group           | Inbound 80 and 443 from anywhere. No 22, no 6443. Outbound all                                                                                                         |
-| Admin access             | SSM Session Manager (shell) and SSM port forwarding (`kubectl`, Argo CD, Grafana)                                                                                      |
+| Admin access             | SSM Session Manager (shell) and SSM port forwarding (`kubectl`, Argo CD, Prometheus for the laptop Grafana)                                                                                      |
 | Instance                 | `t3a.medium`, Ubuntu 24.04, IMDSv2 required (hop limit 2 so pods can use the instance role), detailed monitoring off                                                   |
 | Storage                  | gp3 root 20 GB (OS, k3s, images) + gp3 data 10 GB mounted at `/mnt/data` (all PVCs) — two volumes pending confirmation that the 30 GB limit is a total, not per volume |
 | Swap                     | 2 GiB swap file; kubelet `--fail-swap-on=false`                                                                                                                        |
@@ -381,7 +381,7 @@ flowchart LR
 
 1. Push to a branch / PR → Jenkins runs **lint, unit tests, gitleaks, Semgrep, Docker build, Trivy** for the changed service only. Nothing is pushed.
 2. Merge to `main` → same checks, then push `…-ecr-<service>:<git-short-sha>` to ECR (tags immutable).
-3. Jenkins commits the new tag into `deploy/apps/<service>/overlays/dev/kustomization.yaml` (`deploy(dev): <service> -> <sha> refs #<ticket>`).
+3. Jenkins commits the new tag into `deploy/apps/<service>/overlays/dev/kustomization.yaml` (`refs #<ticket> deploy <service> <sha> to dev`).
 4. Argo CD in DEV sees Git ≠ cluster and syncs. Jenkins waits for the rollout to be healthy, then runs smoke tests against DEV.
 5. Jenkins `input` step: **"Deploy <service> <sha> to PROD?"** → approver clicks Proceed.
 6. Jenkins commits the **same tag** into the prod overlay (`deploy(prod): …`).
@@ -402,7 +402,7 @@ Rules:
 | Need         | Implementation                                                                                                                                                                         |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Metrics      | Prometheus (retention 3 days) scraping every `/metrics`, node-exporter, kube-state-metrics, RabbitMQ and Redis/Postgres exporters where memory allows                                  |
-| Dashboards   | Grafana: platform overview, one per service (RED: rate, errors, duration), SLO, RabbitMQ queue depth                                                                                   |
+| Dashboards   | Grafana on the laptop (WSL, Docker; ADR-044) with one datasource per environment (DEV directly, PROD through SSM): platform overview, one per service (RED: rate, errors, duration), SLO, RabbitMQ queue depth                                                                                   |
 | Logs         | Fluent Bit → CloudWatch Logs `/trainee-30246/matinee/<service>` (7 days) in PROD                                                                                                       |
 | Alerts       | Alertmanager → SNS topic `trainee-30246-matinee-sns-alerts` (email). DEV → Mailpit                                                                                                     |
 | Watchdog     | CloudWatch alarm on EC2 status check (covers "the whole server is down", which in-cluster alerting can't report)                                                                       |
@@ -432,7 +432,7 @@ Rules:
 | Area         | Measure                                                                                                                                                                                                                                                                                                                                             |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Secrets      | Never in Git or images. PROD: SSM Parameter Store `/trainee-30246/matinee/<name>` → External Secrets Operator → Kubernetes Secrets. DEV: Sealed Secrets (only encrypted secrets in Git). gitleaks in CI                                                                                                                                             |
-| Network      | Only 80/443 public. Kubernetes API, Argo CD, Grafana, Prometheus private. Default-deny NetworkPolicies; explicit allows (Traefik in `kube-system` → frontend/user/catalog/booking; booking → catalog, payment, Redis, RabbitMQ, Postgres; payment → Postgres; user → Postgres; catalog → MongoDB; notification → RabbitMQ; Prometheus → `/metrics`) |
+| Network      | Only 80/443 public. Kubernetes API, Argo CD, Prometheus private. Default-deny NetworkPolicies; explicit allows (Traefik in `kube-system` → frontend/user/catalog/booking; booking → catalog, payment, Redis, RabbitMQ, Postgres; payment → Postgres; user → Postgres; catalog → MongoDB; notification → RabbitMQ; Prometheus → `/metrics`) |
 | Identity     | Per-service database logins; payment-svc reachable only from booking-svc; JWT RS256, private key only in user-svc                                                                                                                                                                                                                                   |
 | AWS          | Least-privilege roles with the boundary; no SSH (Session Manager); IMDSv2; S3 buckets private, block public access, SSE-S3 encryption                                                                                                                                                                                                               |
 | Workloads    | Non-root, read-only root FS, no privilege escalation, capabilities dropped, PSS `restricted`                                                                                                                                                                                                                                                        |
@@ -486,8 +486,8 @@ flowchart LR
 | Redis                                                        | 64 MiB                                                                                                |
 | RabbitMQ (`vm_memory_high_watermark` set)                    | 256 MiB                                                                                               |
 | Services (booking ×2, catalog ×2, others ×1) + frontend      | ~450 MiB                                                                                              |
-| Prometheus + Alertmanager + Grafana + exporters + Fluent Bit | ~700 MiB                                                                                              |
-| **Total**                                                    | **~3.3 GiB** — measured in week 2; Grafana is the first cut if needed (CloudWatch dashboards instead) |
+| Prometheus + Alertmanager + exporters + Fluent Bit           | ~550 MiB                                                                                              |
+| **Total**                                                    | **~3.15 GiB** — measured in week 2; Grafana runs on the laptop, not here (ADR-044)                     |
 
 ## 10. Cost (estimate, ~220 running hours/month)
 
@@ -531,6 +531,7 @@ matinee/
 ├── deploy/
 │   ├── apps/<service>/{base,overlays/{dev,prod}}/   base: Rollout, Services, HTTPRoute, …
 │   ├── platform/              gateway, data stores, monitoring values, secrets, rollouts, network policies
+│   ├── grafana/               laptop Grafana: compose file, datasources (DEV, PROD), dashboards (ADR-044)
 │   │   ├── postgres/          init-databases.sh (databases + logins; compose now, StatefulSet later)
 │   │   ├── mongo/             init-catalog-user.js (catalog_svc login)
 │   │   └── rabbitmq/          rabbitmq.conf, definitions.json, import-definitions.sh (topology)
@@ -576,7 +577,7 @@ Each service folder: source, tests, `Dockerfile` + `.dockerignore`, `README.md` 
 | Kubernetes objects                            | service name as resource name; namespaces per §3.1; standard `app.kubernetes.io/*` labels                                                                         |                                                     |
 | Gateway objects                               | Gateway `matinee-gateway`; HTTPRoute = service name; canary Service `<service>-canary`; TLS Secret `matinee-tls`                                                  | `booking-svc`, `booking-svc-canary`                 |
 | Git branch (ADR-039)                          | `<type>/RM-<ticket>-<short-desc>` with type `feature`, `fix`, `infra`, `ci`, `deploy`, `docs`, `data`, `chore`                                                    | `feature/RM-659341-implement-booking-service`       |
-| Commit message                                | Conventional Commits + Redmine ref: `<type>(<scope>): <summary> refs #<ticket>`; scope = service or area (`booking-svc`, `infra`, `ci`, `deploy`, `data`, `docs`) | `fix(booking-svc): reject expired holds refs #1234` |
+| Commit message                                | Redmine reference first, then a short lowercase summary: `refs #<ticket> <summary>` (ADR-045)                                                         | `refs #1234 reject expired holds in booking-svc` |
 | Env vars                                      | `UPPER_SNAKE_CASE`                                                                                                                                                | `DATABASE_URL`                                      |
 | Redmine Epic                                  | `W<n> <goal>`                                                                                                                                                     | `W2 Put the platform live in DEV and PROD`          |
 | Redmine Story / Task subject                  | Verb first, one outcome                                                                                                                                           | `Create the network from code`                      |

@@ -47,6 +47,8 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 041 | Frontend keeps the login token in `sessionStorage` | Accepted |
 | 042 | Python transitive dependencies locked with `constraints.txt` | Accepted |
 | 043 | Container images and the local compose stack | Accepted |
+| 044 | Grafana on the engineer's laptop; Prometheus and Alertmanager stay in each cluster | Accepted |
+| 045 | Commit messages start with the Redmine reference: `refs #<ticket> <summary>` | Accepted |
 
 ---
 
@@ -196,6 +198,7 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 - **Decision:** kube-prometheus-stack trimmed (3-day retention), Grafana, Alertmanager; Fluent Bit → CloudWatch Logs (7 days) in PROD; SLO rules generated with Sloth CLI.
 - **Why:** Prometheus is needed for canary analysis and SLOs; shipping logs off the node saves RAM and survives node loss; 7-day retention matches the AWS guideline.
 - **Consequences:** Logs searched in CloudWatch, metrics in Grafana.
+- **Note:** Where Grafana runs is replaced by ADR-044 (on the laptop, not in the clusters).
 
 ## ADR-022 Alerts by SNS email; CloudWatch watchdog for the server
 - **Problem:** Alerts must reach a person; no paid third-party services; in-cluster alerting dies with the node.
@@ -245,7 +248,8 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 - **Decision:** Monorepo; short-lived branches `<type>/<ticket>-<desc>` merged to `main` via PR; commits `<type>(<scope>): <summary> refs #<ticket>`; no force push or history rewrite; release tags `vX.Y.Z`.
 - **Why:** Simple for one engineer; every change traceable to a ticket; matches the per-service CI filter.
 - **Consequences:** Path-based change detection in Jenkins.
-- **Amended by ADR-039:** branch names are `<type>/RM-<ticket>-<desc>`; the rest of this record stands.
+- **Amended by ADR-039:** branch names are `<type>/RM-<ticket>-<desc>`.
+- **Amended by ADR-045:** commit messages are `refs #<ticket> <summary>`; the rest of this record stands.
 
 ## ADR-029 Terraform with S3 remote state and native locking
 - **Problem:** PROD infrastructure as code, rebuildable by someone else.
@@ -288,7 +292,7 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
   - Traefik's Gateway API provider is enabled through a k3s `HelmChartConfig` written by `install-k3s.sh`; the chart's own default Gateway is disabled; GatewayClass `traefik`.
   - One `Gateway` `matinee-gateway` in namespace `platform`, kept in Git. DEV: HTTP listener only. PROD: HTTP + HTTPS listeners (ADR-027). Routes are accepted only from namespaces labelled `matinee.io/gateway-access: "true"`.
   - One `HTTPRoute` per exposed service, stored with the service (`deploy/apps/<service>/base/httproute.yaml`): `/` → frontend, `/api/users` → user-svc, `/api/catalog` → catalog-svc, `/api/booking` → booking-svc. `PathPrefix` matches, no path rewriting (ARCHITECTURE.md §2.2).
-  - DEV admin UIs (Argo CD, Grafana, Mailpit) get host-based `HTTPRoute`s; PROD admin UIs get none (ADR-030).
+  - DEV admin UIs (Argo CD, Prometheus, Mailpit) get host-based `HTTPRoute`s; PROD admin UIs get none (ADR-030). Grafana runs on the laptop (ADR-044).
   - Argo Rollouts uses the `argoproj-labs/gatewayAPI` traffic-router plugin (pinned version and checksum) to set the canary weights on the `HTTPRoute`.
   - Local `docker compose`: no Kubernetes, so the gateway is a Traefik container (same version) with file-provider routes that mirror the `HTTPRoute`s.
 - **Why:** Gateway API is the Kubernetes standard going forward and portable across controllers; weighted `backendRefs` give the canary exact percentages; no extra controller to install or feed with RAM, since Traefik already ships with k3s.
@@ -344,7 +348,7 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 - **Options:** Keep ADR-028's pattern and rename branches, or adopt the pattern in use. For line endings: ask every machine to set `core.autocrlf=false`, or commit a `.gitattributes`.
 - **Decision:**
   - Branches are `<type>/RM-<ticket>-<short-desc>`, with type `feature`, `fix`, `infra`, `ci`, `deploy`, `docs`, `data` or `chore` (example `feature/RM-659341-implement-booking-service`).
-  - Commit messages stay as in ADR-028 (`<type>(<scope>): <summary> refs #<ticket>`).
+  - Commit messages stay as in ADR-028 (replaced later by ADR-045: `refs #<ticket> <summary>`).
   - A root `.gitattributes` sets `* text=auto` and forces LF in the working tree for `*.go`, `go.mod`, `go.sum` and `*.sh`.
 - **Why:** The rule should describe what is actually done. `.gitattributes` lives in the repo, so the line-ending rule holds on every clone and in Jenkins without per-machine git settings. Shell scripts with CRLF would also fail on the Linux VM and EC2.
 - **Consequences:**
@@ -420,3 +424,25 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
   - Init scripts run only on an empty volume: changing a password in `.env` later needs `docker compose down -v` locally (data lost) or an `ALTER ROLE` by hand.
   - Running the healthcheck as root through `docker exec` created `.erlang.cookie` as root on a fresh volume and crashed the broker once, hence `user: rabbitmq`.
   - On Linux hosts the private key file (mode 600) must be made readable for uid 65532 (`chmod 644`, local dev key only).
+
+## ADR-044 Grafana on the engineer's laptop; Prometheus and Alertmanager stay in each cluster
+- **Problem:** The PROD server has ~3.6 GiB usable and the monitoring stack was the biggest single item (~700 MiB). I also want one place to look at DEV and PROD side by side.
+- **Options:** Everything in each cluster (ADR-021 as written); everything on the laptop (WSL), scraping both clusters; split: Prometheus + Alertmanager in each cluster, Grafana on the laptop.
+- **Decision:** Split. Prometheus (3-day retention) and Alertmanager stay in each cluster. Grafana runs as a Docker container on the laptop (WSL), with its datasources and dashboards provisioned from files in the repo. It reads DEV Prometheus over the VM's private network (host-based `HTTPRoute` `prometheus.matinee.local`) and PROD Prometheus through an SSM port forward.
+- **Why:**
+  - Argo Rollouts' canary analysis queries Prometheus from inside the cluster; the EC2 server cannot reach the laptop, so Prometheus must stay in PROD.
+  - Alerts must fire when the laptop is off or asleep, so Alertmanager stays in PROD (→ SNS e-mail).
+  - Grafana is only a viewer: it can live anywhere, and taking it off PROD saves ~150 MiB.
+  - All on the laptop would also need an SSM tunnel open all the time to scrape PROD, and the PROD history would have gaps whenever the laptop sleeps.
+- **Consequences:**
+  - Dashboards are only visible while the laptop runs Grafana; PROD data is still collected and alerts still fire without it.
+  - PROD Prometheus stays private (ADR-030): no new public port; the SSM port forward is the same one used for Argo CD.
+  - DEV and PROD dashboards are the same files, with a datasource per environment.
+
+## ADR-045 Commit messages start with the Redmine reference: `refs #<ticket> <summary>`
+- **Problem:** ADR-028 put the reference at the end (`<type>(<scope>): <summary> refs #<ticket>`). The engineer's commits already start with `refs #<ticket>`, and the reviewer reads the ticket first.
+- **Options:** Keep Conventional Commits with the reference at the end; reference first and keep `<type>(<scope>):`; reference first with a plain summary.
+- **Decision:** `refs #<ticket> <summary>`: the Redmine reference first, then a short lowercase summary in the imperative (`refs #659866 add technical specification v1 and architecture diagram v1`). No `<type>(<scope>):` prefix; the type is already in the branch name (ADR-039).
+- **Why:** The ticket is the first thing seen in `git log --oneline`, GitHub and Redmine's repository view; one rule, written the way it is actually done.
+- **Consequences:** Jenkins' own commits follow the same pattern (`refs #<ticket> deploy <service> <sha> to dev`). Older commits keep their old messages (no history rewrite).
+
