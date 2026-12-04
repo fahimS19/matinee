@@ -7,6 +7,7 @@ Cinema booking app made production-ready for the BJIT Academy YSD6 DevOps final 
 - `docs/DECISIONS.md` — decision records (ADR-001…). Don't contradict an Accepted ADR; propose a new one instead.
 - `docs/BUILD_PLAN.md` — order of work, current status, open items.
 - `services/<name>/README.md` — per-service details once the service exists.
+- `deliverables/` — client documents (BRD, WBS, project plan, tech spec, Redmine plan with ticket descriptions; later runbooks, recovery plan, cost report). Keep them in step with ARCHITECTURE.md.
 
 ## Hard rules
 - Never `git commit`, `git push`, rewrite history or switch branches. The engineer commits.
@@ -20,7 +21,7 @@ Cinema booking app made production-ready for the BJIT Academy YSD6 DevOps final 
 - Commit message format to suggest: `<type>(<scope>): <summary> refs #<ticket>`. Branch names: `<type>/RM-<ticket>-<short-desc>`, e.g. `feature/RM-659341-implement-booking-service` (ADR-039).
 
 ## After every change
-1. Update the affected docs: ARCHITECTURE.md (contracts, env vars, layout), the service README, BUILD_PLAN.md (tick boxes, add a status-log row), and DECISIONS.md if a decision was made or changed.
+1. Update the affected docs: ARCHITECTURE.md (contracts, env vars, layout), the service README, BUILD_PLAN.md (tick boxes, add a status-log row), DECISIONS.md if a decision was made or changed, and the documents in `deliverables/` if what they describe changed.
 2. Run the service's tests and linter and report the real result.
 3. Suggest a commit message; don't commit.
 

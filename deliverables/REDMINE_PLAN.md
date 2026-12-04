@@ -16,7 +16,7 @@ How to use this page:
 | Epic | Week goal | Dates | Stories | Tasks | Estimate |
 |---|---|---|---|---|---|
 | 1 | W1 Plan the engagement and run the application locally | 1–4 Dec | 4 | 17 | 16 h for Stories 2–4 (Story 1 and Story 2 Task 1 keep their own estimates) |
-| 2 | W2 Put the platform live in DEV and PROD | 7–11 Dec | 3 | 10 | 40 h |
+| 2 | W2 Put the platform live in DEV and PROD | 7–11 Dec | 3 | 10 | 41 h |
 | 3 | W3 Ship changes safely and see the platform's health | 14, 15, 17, 18 Dec | 4 | 11 | 32 h |
 | 4 | W4 Make the platform ready for handover | 21–24 Dec | 4 | 11 | 30 h |
 | 5 | W5 Freeze, present and hand over | 28–30 Dec | 2 | 6 | 18 h |
@@ -209,7 +209,7 @@ Done when: Every Epic has Stories and Tasks with dates and estimates, nothing fl
 
 ```text
 Goal: The risky outside dependencies (AWS permissions and the Databricks data path) are proven in week 1, so they cannot surprise me late.
-Approach: Set up my AWS access safely, create the first resources (two S3 buckets) from Terraform under the trainee rules (name prefix, 5 tags), and push one real exported file all the way through S3 to a Databricks job. IAM roles and the permissions boundary are proven in W2, with the server.
+Approach: Set up my AWS access safely and fix the region. Generate real booking data with the running app, export it to a CSV in the shape of the daily export, and load it into a Databricks volume and a table with a job. Terraform and the S3 buckets move to W2 (Epic 2 › Story 2 › Task 1), so I can learn Terraform first and explain every line; the S3 step of the data path is added then.
 Done when: All three Tasks below are closed with evidence.
 ```
 
@@ -219,28 +219,28 @@ Done when: All three Tasks below are closed with evidence.
 
 ```text
 Goal: I can use AWS from the command line safely, in one fixed region.
-Approach: Create a new access key for my IAM user, turn on MFA, configure the AWS CLI profile on my laptop (key never in the repo). Choose the region (ap-southeast-1 suggested: lowest latency from Bangladesh) and accept ADR-032.
+Approach: Create a new access key for my IAM user, turn on MFA, configure the AWS CLI profile on my laptop (key never in the repo). Choose the region (us-east-1, the cheapest) and accept ADR-032.
 Done when: aws sts get-caller-identity shows my user, MFA is on, and ADR-032 is Accepted with the region.
 ```
 
-#### Task 2 — Create the Terraform state bucket and the raw-data bucket from code
+#### Task 2 — Generate real booking data with the app and export it to CSV
 
 `Task 2 · parent: Epic 1 › Story 4 · 04 Dec → 04 Dec · 2 h`
 
 ```text
-Goal: Prove that Terraform can create resources under the trainee rules, and create the bucket the data path needs (nothing by hand in the console).
-Approach: infra/terraform/state-bootstrap (local state) creates trainee-30246-matinee-s3-iac-state: versioned, SSE-S3 encrypted, public access blocked. A first infra/terraform/prod stack uses that bucket as its backend (native S3 locking) and creates trainee-30246-matinee-s3-data-raw: encrypted, public access blocked. Provider default_tags sets the 5 tags. IAM roles and the boundary come in W2.
-Done when: Both buckets exist with the right names and 5 tags, the prod state file is in the state bucket, and terraform plan shows no changes.
+Goal: Real data made by the running app, in the same shape the daily export will have later.
+Approach: Start the app with docker compose up, then run the data generator through the API (docker compose --profile tools run --rm data-generator, e.g. BOOKINGS=50). Export the bookings table with the read-only etl_reader login (psql \copy ... WITH CSV HEADER) to bookings/date=YYYY-MM-DD/bookings.csv in a folder outside the repository.
+Done when: The CSV has a header and the same number of rows as SELECT count(*) FROM bookings; no data file is committed.
 ```
 
-#### Task 3 — Create the Databricks account and push one exported file through S3 to a job
+#### Task 3 — Create the Databricks account and load the CSV into a volume and a table
 
 `Task 3 · parent: Epic 1 › Story 4 · 04 Dec → 04 Dec · 3 h`
 
 ```text
-Goal: Prove the full data path once (export → S3 → Databricks volume → job), as the data guideline asks for week 1.
-Approach: Create a Databricks Free Edition account with my own email and a token (kept only on my laptop, later in SSM). Export today's bookings from the local compose PostgreSQL with the read-only etl_reader login to a CSV. Upload it with aws s3 cp to s3://trainee-30246-matinee-s3-data-raw/bookings/date=YYYY-MM-DD/. Upload the same file to a Unity Catalog volume with the Databricks CLI, then run a trivial job that reads it into a table.
-Done when: The file is in S3 and in the volume, the job run succeeds and the table shows the same row count as the CSV; no token is in the repository.
+Goal: Prove the Databricks half of the data path once (CSV → volume → job → table), as the data guideline asks for week 1.
+Approach: Create a Databricks Free Edition account with my own email and a token (kept only on my laptop, later in SSM). Create a Unity Catalog volume in workspace.default and upload the CSV to bookings/date=YYYY-MM-DD/ with the Databricks CLI (databricks fs cp) or the UI. A small notebook job reads it into a table; run it once.
+Done when: The file is in the volume, the job run succeeds and the table shows the same row count as the CSV; no token is in the repository.
 ```
 
 ---
@@ -305,14 +305,14 @@ Approach: Terraform prod stack in infra/terraform/prod with S3 state, split into
 Done when: terraform apply creates the whole PROD side and terraform plan afterwards shows no changes; nothing was made in the console.
 ```
 
-#### Task 1 — Create the network and security group with Terraform
+#### Task 1 — Create the state and data buckets, the network and the security group with Terraform
 
-`Task 1 · parent: Epic 2 › Story 2 · 08 Dec → 08 Dec · 3 h`
+`Task 1 · parent: Epic 2 › Story 2 · 08 Dec → 08 Dec · 4 h`
 
 ```text
-Goal: A private-by-default network where only the web ports are open (ADR-014).
-Approach: VPC in the assigned CIDR, one public subnet, internet gateway, route table, free S3 gateway endpoint. Security group trainee-30246-matinee-sg-app: inbound 80 and 443 only (no 22, no 6443), outbound all.
-Done when: terraform apply creates the network; the console shows the names and 5 tags; the SG has only 80 and 443 inbound.
+Goal: Terraform state lives in S3, the raw-data bucket exists, and a private-by-default network has only the web ports open (ADR-014, ADR-029). Moved here from W1.
+Approach: First a small state-bootstrap stack (local state) creates trainee-30246-matinee-s3-iac-state (versioned, SSE-S3, public access blocked) and trainee-30246-matinee-s3-data-raw (the same settings), which must survive a rebuild of prod. Then the prod stack, with its state in that bucket (native S3 locking): VPC in the assigned CIDR, one public subnet, internet gateway, route table, free S3 gateway endpoint. Security group trainee-30246-matinee-sg-app: inbound 80 and 443 only (no 22, no 6443), outbound all. Push the W1 CSV to data-raw once with aws s3 cp to complete the data path.
+Done when: Both buckets and the network exist with the right names and 5 tags; the prod state file is in the state bucket; the SG has only 80 and 443 inbound; terraform plan shows no changes.
 ```
 
 #### Task 2 — Create the server, volumes and IAM roles with Terraform

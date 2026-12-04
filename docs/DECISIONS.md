@@ -35,7 +35,7 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 029 | Terraform with S3 remote state and native locking | Accepted |
 | 030 | Admin UIs private, reached by SSM port forwarding | Accepted |
 | 031 | Per-workload AWS access on k3s | Proposed |
-| 032 | AWS region | Proposed |
+| 032 | AWS region: us-east-1 | Accepted |
 | 033 | Two EBS volumes (root 20 GB + data 10 GB) | Proposed |
 | 034 | Gateway: Traefik controller with the Kubernetes Gateway API | Accepted |
 | 035 | Database schema created by the service at startup (embedded, idempotent SQL) | Accepted |
@@ -268,11 +268,12 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 - **Why:** Keeps least privilege without extra components.
 - **Consequences:** Any pod that can reach IMDS could assume the role; mitigated by NetworkPolicy egress rules. Verify the boundary allows `sts:AssumeRole` between own roles.
 
-## ADR-032 AWS region — Proposed
+## ADR-032 AWS region: us-east-1
 - **Problem:** One region for everything.
-- **Options:** ap-southeast-1 (Singapore, lowest latency from Bangladesh); ap-south-1 (Mumbai, slightly cheaper).
-- **Decision:** Pending.
-- **Consequences:** Set once as a Terraform variable.
+- **Options:** us-east-1 (N. Virginia); ap-southeast-1 (Singapore, lowest latency from Bangladesh); ap-south-1 (Mumbai).
+- **Decision:** `us-east-1`, the region my AWS CLI is configured for.
+- **Why:** Cheapest region (t3a.medium, EBS, IPv4) and every allowed service is available there. Latency from Bangladesh (~250 ms) is acceptable for a demo platform with no real customers.
+- **Consequences:** Set once as the Terraform variable `region`; the CLI profile, Databricks and every document use the same region. S3 bucket names are global, so they must still be free.
 
 ## ADR-033 Two EBS volumes (root 20 GB + data 10 GB) — Proposed
 - **Problem:** Data should survive OS rebuilds and be snapshot separately; limit is gp3 up to 30 GB.
