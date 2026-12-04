@@ -215,7 +215,7 @@ git status
 git add services/user-svc docs
 ```
 ```powershell
-git commit -m "feat(user-svc): register, login and me endpoints with RS256 JWT refs #<ticket>"
+git commit -m "refs #<ticket> add register, login and me endpoints with RS256 JWT to user-svc"
 ```
 ```powershell
 git push -u origin feature/RM-<ticket>-user-svc
@@ -226,12 +226,12 @@ git switch main; git pull
 ```
 
 **For the skeleton only:** make two commits on the skeleton branch so the first one is pure application code:
-1. `git add services .gitignore` → `feat(services): add skeletons for all six services refs #<ticket>`
-2. `git add CLAUDE.md docs .claude/settings.json` → `docs: add architecture, decisions, build plan and workflow refs #<ticket>`
+1. `git add services .gitignore` → `refs #<ticket> add skeletons for all six services`
+2. `git add CLAUDE.md docs .claude/settings.json` → `refs #<ticket> add architecture, decisions, build plan and workflow`
 
 Never commit `.claude/settings.local.json`, `.env`, key files or `.venv`/`node_modules` (the `.gitignore` covers them; `git status` before `git add` is your last check).
 
-A repo-wide change found during a service session (like `.gitattributes`) goes in its **own commit** on the same branch, before the service commit, e.g. `chore: force LF for Go and shell files refs #<ticket>`. That keeps the service diff readable.
+A repo-wide change found during a service session (like `.gitattributes`) goes in its **own commit** on the same branch, before the service commit, e.g. `refs #<ticket> force LF for Go and shell files`. That keeps the service diff readable.
 
 Updating your branch with main: `git stash -u` (includes new files; git-ignored files such as `keys/` stay on disk), then `git switch main`, `git pull`, `git switch -`, `git merge main`, `git stash pop`. Re-run the tests afterwards.
 

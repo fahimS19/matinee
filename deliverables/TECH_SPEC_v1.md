@@ -1,0 +1,287 @@
+# Matinee — Technical Specification v1
+
+Version 1.0, Checkpoint 1 (Fri 4 Dec 2026). This is the **initial target design** of the DEV and PROD platforms. It will change as the work shows what works; the final version is delivered at Checkpoint 4. Full details (API contracts, data model, env vars) are in [ARCHITECTURE.md](../docs/ARCHITECTURE.md); the reasons for each choice are in [DECISIONS.md](../docs/DECISIONS.md) (ADR numbers below).
+
+Trainee ID `30246` → every AWS name starts with `trainee-30246-matinee-`. AWS region: `us-east-1` (ADR-032).
+
+---
+
+## 1. Overview
+
+![Matinee platform architecture v1](architecture-v1.png)
+
+*Architecture diagram v1. The editable source is `architecture-v1.drawio` (open it at app.diagrams.net). The text diagram below is the same overview in short.*
+
+```mermaid
+flowchart LR
+    dev([Engineer]) -->|git push| gh[(GitHub repo)]
+    subgraph laptop["Laptop"]
+      subgraph vm["DEV VM (Vagrant + VirtualBox)"]
+        jenkins[Jenkins]
+        devk3s[k3s DEV<br/>Argo CD · app · data stores · monitoring]
+      end
+    end
+    gh -->|poll| jenkins
+    jenkins -->|images| ecr[(AWS ECR)]
+    jenkins -->|image tag commits| gh
+    gh -->|Argo CD pulls| devk3s
+    subgraph aws["AWS us-east-1"]
+      ecr
+      prodk3s[EC2 t3a.medium<br/>k3s PROD<br/>Argo CD · app · data stores · monitoring]
+    end
+    gh -->|Argo CD pulls| prodk3s
+    ecr --> devk3s
+    ecr --> prodk3s
+    customers([Customers]) -->|HTTPS| prodk3s
+    prodk3s -->|daily file| dbx[(Databricks Free Edition)]
+```
+
+Two Kubernetes clusters built the same way (one bootstrap script), one CI server, one registry, one Git repository as the single source of truth for what runs where.
+
+## 2. Application (what the platform runs)
+
+| Component | Job | Language | Data | Public route |
+|---|---|---|---|---|
+| frontend | Customer web UI | React + Vite on nginx | — | `/` |
+| user-svc | Register, login, RS256 JWT | Go | PostgreSQL `users` | `/api/users` |
+| catalog-svc | Movies, halls, shows | Node.js 24 + TypeScript | MongoDB `catalog` | `/api/catalog` |
+| booking-svc | Seat map, holds, bookings | Go | PostgreSQL `bookings` + Redis | `/api/booking` |
+| payment-svc | Mock payment, idempotent | Python 3.14 (FastAPI) | PostgreSQL `payments` | internal only |
+| notification-svc | E-ticket on `booking.confirmed` (background) | Python 3.14 (pika) | — | none (consumer) |
+| data-generator | Daily realistic bookings via the public API | Python | — | CronJob |
+| data-export | Daily export to S3 and Databricks | Python | reads `bookings` | CronJob |
+
+- Services call each other with REST/JSON (booking → catalog, booking → payment). booking-svc publishes `booking.confirmed` to RabbitMQ through a transactional outbox; notification-svc consumes it (ADR-003, 004, 038).
+- One PostgreSQL server with one database and login per service; MongoDB for the catalog; Redis for 5-minute seat holds (ADR-005–007).
+- Every container: port 8080, `/healthz`, `/readyz`, `/metrics`, JSON logs, config from env, non-root, read-only root filesystem, pinned base image.
+
+## 3. Environments
+
+| | DEV | PROD |
+|---|---|---|
+| Host | Vagrant VM, VirtualBox, Ubuntu 24.04, 4 vCPU, 10 GiB, IP `192.168.56.10` | EC2 `t3a.medium` (2 vCPU, 4 GiB), Ubuntu 24.04, public subnet |
+| Built by | `infra/dev-vm/Vagrantfile` → `infra/bootstrap/install-k3s.sh` | Terraform (`infra/terraform/prod`) → user-data → same `install-k3s.sh` |
+| Kubernetes | k3s, single node | k3s, single node |
+| Deployments | Argo CD → `deploy/argocd/dev` | Argo CD → `deploy/argocd/prod` |
+| CI | Jenkins in Docker on the VM (outside k3s) | none on the server |
+| Images | ECR (pull token refreshed by a Jenkins job) | ECR (instance role + k3s credential provider) |
+| Secrets | Sealed Secrets | SSM Parameter Store + External Secrets Operator |
+| Object storage | MinIO | S3 |
+| Email / alerts | Mailpit | SNS email (e-tickets logged) |
+| Logs | `kubectl logs` | Fluent Bit → CloudWatch Logs (7 days) |
+| URL | `http://matinee.local` (+ `argocd.`, `prometheus.`, `mailpit.matinee.local`) via the Windows hosts file | `https://<public-ip>/`, self-signed certificate; admin UIs only through SSM port forwarding |
+| Running | When the laptop is on | 09:00–19:00 Asia/Dhaka, Mon–Fri (scheduled start/stop) |
+
+Same bootstrap script, same manifests (Kustomize overlays differ only in image tags, replicas, URLs and secret source), same image tags: what passed DEV is what runs in PROD (ADR-012, 019).
+
+## 4. DEV environment
+
+- **VM** defined in the `Vagrantfile`: box Ubuntu 24.04, 4 vCPU, 10 GiB RAM, private network `192.168.56.10`. Provisioning runs `install-k3s.sh` with DEV variables. `vagrant destroy -f && vagrant up` rebuilds DEV from scratch (ADR-010).
+- **k3s** with its bundled Traefik (Gateway API provider on), ServiceLB, local-path storage, metrics-server and NetworkPolicy enforcement.
+- **Jenkins** runs in Docker Compose on the same VM, outside the cluster, configured as code (JCasC, `ci/jenkins/`), jobs from the repo, polling GitHub (GitHub cannot reach the laptop). It uses the engineer's key only to assume `role-ci` (ECR push only) (ADR-015).
+- **Argo CD** (trimmed: no Dex, notifications or ApplicationSet controller) syncs `deploy/argocd/dev` (app of apps).
+- DEV-only helpers: Mailpit (e-tickets and alert mail), MinIO (stand-in for S3), admin HTTPRoutes for Argo CD, Prometheus and Mailpit. Grafana runs on the laptop, not in the VM (ADR-044).
+
+## 5. PROD environment on AWS
+
+```mermaid
+flowchart TB
+    user([Customer]) -->|443 / 80| sg
+    subgraph aws["AWS us-east-1"]
+      subgraph vpc["VPC trainee-30246-matinee-vpc-main"]
+        subgraph pub["Public subnet trainee-30246-matinee-subnet-public-a"]
+          sg["SG trainee-30246-matinee-sg-app<br/>in: 80, 443 only"]
+          ec2["EC2 t3a.medium trainee-30246-matinee-ec2-app-01<br/>k3s · IMDSv2 · no SSH"]
+          sg --- ec2
+        end
+        s3ep["S3 gateway endpoint"]
+      end
+      ecr[(ECR)]
+      s3[(S3: iac-state · backup · data-raw)]
+      ssm[(SSM Parameter Store)]
+      cw[(CloudWatch Logs + alarms)]
+      sns[(SNS email)]
+      sched[EventBridge Scheduler<br/>start 09:00 / stop 19:00]
+    end
+    ec2 --> ecr
+    ec2 --> s3ep --> s3
+    ec2 --> ssm
+    ec2 --> cw
+    ec2 --> sns
+    sched --> ec2
+    ec2 -->|push daily file| dbx[(Databricks Free Edition)]
+```
+
+| Item | Design |
+|---|---|
+| Terraform | `state-bootstrap` stack creates the versioned, encrypted state bucket `trainee-30246-matinee-s3-iac-state`; `prod` stack uses it as backend with native S3 locking; provider `default_tags` sets the 5 tags (ADR-029) |
+| Network | One VPC, one public subnet, internet gateway, route table, free S3 gateway endpoint. No NAT gateway, Elastic IP or load balancer (not allowed) (ADR-014) |
+| Security group | Inbound 80 and 443 only; no 22, no 6443 |
+| Admin access | SSM Session Manager (shell) and SSM port forwarding (`kubectl`, Argo CD, Prometheus for the laptop Grafana) (ADR-030) |
+| Server | `t3a.medium`, Ubuntu 24.04, IMDSv2 required (hop limit 2), CPU credits `standard` (no surprise charges), 2 GiB swap |
+| Storage | gp3, 30 GB total: root 20 GB + data 10 GB at `/mnt/data` for all volumes (ADR-033, pending confirmation; fallback one 30 GB root) |
+| Public IP | Auto-assigned, changes on each start; a boot script writes it to SSM `/trainee-30246/matinee/public-ip` and sends it by SNS |
+| Start / stop | EventBridge Scheduler, Mon–Fri, Asia/Dhaka; k3s starts by itself and the app becomes healthy without manual steps (ADR-024) |
+| Watchdog | CloudWatch alarm on `StatusCheckFailed` → auto-recover + SNS |
+| Registry | ECR repo per component `trainee-30246-matinee-ecr-<component>`, tag immutability, scan on push |
+| Buckets | `-s3-iac-state`, `-s3-backup` (14-day lifecycle), `-s3-data-raw` (never deleted); all private, block public access, SSE-S3 |
+
+IAM roles (all with the 5 tags and boundary `BJIT-ACADEMY-YSD6-DEVOPS-CLOUD-TRAINEES-BOUNDARY`):
+
+| Role | Used by | Allowed to |
+|---|---|---|
+| `trainee-30246-matinee-role-ec2` | The server (instance profile) | Pull from ECR; read own SSM parameters; write own log groups; publish to the alert topic; write backups; Session Manager; assume the export role |
+| `trainee-30246-matinee-role-export` | Data export job | Write to the `data-raw` bucket; read the Databricks token |
+| `trainee-30246-matinee-role-ci` | Jenkins (via the engineer's key) | Push to the matinee ECR repos only |
+| `trainee-30246-matinee-role-scheduler` | EventBridge Scheduler | Start/stop the instance; snapshot the data volume |
+
+## 6. Kubernetes layout (both clusters)
+
+| Namespace | Contents |
+|---|---|
+| `matinee` | The six services, data-generator and data-export CronJobs |
+| `data` | PostgreSQL, MongoDB, Redis, RabbitMQ (own StatefulSets, official images, pinned), backup CronJobs (ADR-013) |
+| `monitoring` | Prometheus, Alertmanager, node-exporter, kube-state-metrics, Fluent Bit (PROD). No Grafana in the clusters (ADR-044) |
+| `argocd` | Argo CD (trimmed) |
+| `argo-rollouts` | Argo Rollouts controller |
+| `platform` | `matinee-gateway`, External Secrets (PROD) / Sealed Secrets (DEV) |
+
+- **Gateway (ADR-034):** Traefik bundled with k3s is the controller; routing is written with the Kubernetes Gateway API. One `Gateway` `matinee-gateway`; one `HTTPRoute` per public service (`/`, `/api/users`, `/api/catalog`, `/api/booking`). PROD adds an HTTPS listener with a self-signed certificate made at bootstrap and redirects HTTP → HTTPS (ADR-027).
+- **Workloads:** requests and limits, liveness and readiness probes, non-root, read-only root FS, capabilities dropped, Pod Security Standard `restricted` for `matinee`. booking-svc and catalog-svc run 2 replicas with a PodDisruptionBudget and an HPA.
+- **Manifests:** Kustomize `base` + `overlays/{dev,prod}` for own apps; Helm charts with values in the repo for third-party tools (ADR-018).
+- **Data stores** reuse the init files already in `deploy/platform/` (database logins, Mongo login, RabbitMQ topology import).
+
+## 7. Delivery: code to PROD
+
+```mermaid
+flowchart LR
+    dev([Engineer]) -->|commit + PR| gh[(GitHub)]
+    gh -->|poll| j[Jenkins]
+    j -->|lint · unit · gitleaks · Semgrep · build · Trivy| j
+    j -->|push :sha| ecr[(ECR)]
+    j -->|commit tag → overlays/dev| gh
+    gh -->|Argo CD DEV syncs| devk[DEV k3s]
+    j -->|smoke tests| devk
+    j -->|approval| j
+    j -->|commit same tag → overlays/prod| gh
+    gh -->|Argo CD PROD syncs| prodk[PROD k3s<br/>canary 20→50→100 %]
+```
+
+1. Pull request → Jenkins runs lint, unit tests, gitleaks, Semgrep, Docker build and Trivy for the changed service only.
+2. Merge to `main` → same checks, image pushed to ECR as `<git-short-sha>`.
+3. Jenkins commits the tag to the DEV overlay; Argo CD DEV syncs; Jenkins waits for health and runs smoke tests.
+4. Approval step in Jenkins ("Deploy <service> <sha> to PROD?").
+5. Jenkins commits the **same tag** to the PROD overlay; Argo CD PROD syncs.
+6. Argo Rollouts canary 20 % → 50 % → 100 % with Prometheus analysis (error rate, p95 latency). Public services shift traffic with HTTPRoute weights; internal services use replica-based canary. Failure → automatic abort back to the stable version; then `git revert` of the PROD commit (ADR-016, 017).
+
+Rules: Jenkins never runs `kubectl` against PROD; PROD changes only through Git; Argo CD auto-sync with self-heal and prune; deploy-only commits trigger no build.
+
+## 8. Secrets
+
+| | DEV | PROD |
+|---|---|---|
+| Store | Sealed Secrets (only encrypted secrets in Git) | SSM Parameter Store SecureString `/trainee-30246/matinee/<name>` |
+| Into the cluster | Sealed Secrets controller | External Secrets Operator using the instance role |
+| Seen by the app | Kubernetes Secret (same name and keys in both) | Kubernetes Secret (same name and keys in both) |
+
+Secrets: database passwords, MongoDB and RabbitMQ logins, JWT key pair, Databricks token. None in Git or images; gitleaks checks every build (ADR-020).
+
+## 9. Observability
+
+| Need | Design |
+|---|---|
+| Metrics | Prometheus (3-day retention) scraping every `/metrics`, node-exporter, kube-state-metrics |
+| Dashboards | Grafana on the engineer's laptop (WSL, Docker), one datasource per environment: DEV directly, PROD through an SSM port forward (ADR-044). Prometheus and Alertmanager stay in each cluster, because canary analysis and alerts must work when the laptop is off. Dashboards: platform overview, one per service (rate, errors, duration), SLO, RabbitMQ queue depth |
+| Logs | Fluent Bit → CloudWatch Logs `/trainee-30246/matinee/<service>`, 7 days (PROD) |
+| Alerts | Alertmanager → SNS topic `trainee-30246-matinee-sns-alerts` (email); DEV → Mailpit |
+| Server down | CloudWatch status-check alarm with auto-recover (in-cluster alerts die with the server) |
+| SLO 1 | 99.5 % of booking API requests non-5xx, operating hours, 7-day window |
+| SLO 2 | 95 % of booking API requests < 500 ms |
+| SLO alerts | Multi-window burn-rate alerts generated with Sloth |
+
+## 10. Backup and recovery
+
+| Item | Design |
+|---|---|
+| Logical backups | Daily 18:30 `pg_dump` (each database) + `mongodump` → `s3://trainee-30246-matinee-s3-backup/…/date=YYYY-MM-DD/`, kept 14 days |
+| Volume snapshots | Daily 18:45 EBS snapshot of the data volume, keep 7 (small prune Lambda) |
+| Not backed up | Redis (temporary holds), RabbitMQ in-flight messages |
+| Drills | Restore one database from S3; full rebuild (destroy → apply → Argo CD sync → restore), timed |
+| Targets | RPO ≤ 24 h; RTO ≤ 30 min for a full rebuild (to be measured) |
+| Failure tests | Kill app pods, PostgreSQL pod, RabbitMQ; stop notification-svc while bookings continue; reboot the server; bad release |
+
+## 11. Security
+
+- Only 80/443 public; Kubernetes API, Argo CD and Prometheus private (SSM port forwarding).
+- Default-deny NetworkPolicies with explicit allows (e.g. only booking-svc may call payment-svc).
+- Per-service database logins; JWT private key only in user-svc.
+- Least-privilege IAM roles with the boundary; no SSH; IMDSv2; private, encrypted buckets.
+- Supply chain: pinned images, Trivy (fail on fixable HIGH/CRITICAL), Semgrep, gitleaks, immutable ECR tags, scan on push.
+- Data privacy: exports carry user IDs only; card numbers never stored (last 4 digits only).
+
+## 12. Data flow (must-have 8)
+
+```mermaid
+flowchart LR
+    gen[data-generator CronJob] -->|public API| app[booking / catalog]
+    app --> pg[(PostgreSQL bookings)]
+    exp[data-export CronJob<br/>17:30 Mon–Fri] -->|read-only login| pg
+    exp -->|CSV, never edited| raw[(S3 data-raw<br/>date=YYYY-MM-DD)]
+    exp -->|Files API| vol[(Databricks volume)]
+    exp -->|run job with date| job[Databricks job]
+    job --> bronze[bronze] --> silver[silver<br/>MERGE + checks] --> gold[gold] --> dash[AI/BI dashboard]
+    job -->|failure email| mail([Client])
+```
+
+- Incremental by `updated_at`, one folder per day; the same files are pushed to Databricks (Free Edition cannot read S3) (ADR-025).
+- Checks on every run: not empty, no duplicate `booking_id`, required fields, sensible values, totals match the export; any failure fails the job and emails the client.
+- Re-run or backfill any day with the `date` parameter; MERGE keeps it idempotent; silver/gold can be rebuilt from raw.
+- Jobs, tables and dashboard defined as a Databricks Asset Bundle in `data/databricks`; token in SSM `/trainee-30246/matinee/databricks-token`. DEV writes to MinIO only.
+
+## 13. Naming and tags
+
+| Thing | Pattern / value |
+|---|---|
+| AWS names | `trainee-30246-matinee-<type>-<role>[-<nn>]`, e.g. `trainee-30246-matinee-ec2-app-01` |
+| Tags (every resource) | `Name`, `Owner=trainee-30246`, `Project=matinee`, `Environment=prod`, `CostCenter=bjit-academy-ysd6-devops-cloud-final-project` |
+| Log groups / parameters | `/trainee-30246/matinee/<name>` |
+| Image tag | 7-character git SHA |
+| Kubernetes | Service name as resource name; `app.kubernetes.io/*` labels |
+
+## 14. Capacity (PROD, ~3.6 GiB usable)
+
+| Component | Memory target |
+|---|---|
+| OS + k3s + Traefik + CoreDNS + metrics-server | ~650 MiB |
+| Argo CD (trimmed) + Argo Rollouts | ~450 MiB |
+| External Secrets | ~80 MiB |
+| PostgreSQL / MongoDB / Redis / RabbitMQ | 256 / 384 / 64 / 256 MiB |
+| Application services | ~450 MiB |
+| Prometheus + Alertmanager + exporters + Fluent Bit | ~550 MiB |
+| **Total** | **~3.15 GiB** (measured in W2; Grafana runs on the laptop, ADR-044) |
+
+Local measurement so far: the whole app with its data stores uses ~530 MiB.
+
+## 15. Versions pinned so far
+
+| Component | Version |
+|---|---|
+| Go | 1.27.4 |
+| Node.js | 24.23.0 |
+| Python | 3.14.10 |
+| PostgreSQL | 18.7 |
+| MongoDB | 8.0.38 |
+| Redis | 8.12.0 |
+| RabbitMQ | 4.4.1 |
+| Traefik | v3.8.0 (to be aligned with the k3s-bundled version) |
+
+k3s, Argo CD, Argo Rollouts, Jenkins, Terraform and chart versions are pinned when first installed (W2) and recorded in the final specification.
+
+## 16. Open items
+
+| Item | Needed by |
+|---|---|
+| Second EBS volume allowed within the 30 GB limit (ADR-033) | W2 |
+| Assigned VPC CIDR | W2 |
+| Boundary allows `sts:AssumeRole` between own roles, Scheduler role, SNS email (ADR-031) | W2 (9 Dec) |
+| k3s Traefik supports Gateway API standard channel; CRDs bundled or installed separately | W2 |
