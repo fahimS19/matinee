@@ -7,6 +7,9 @@ The app itself is deliberately simple. It exists so there's something real to bu
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the pieces fit together
 - [docs/DECISIONS.md](docs/DECISIONS.md): why things are the way they are
 - [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md): what's done and what's next
+- [deliverables/](deliverables/): the documents for the client: requirements (BRD), work breakdown, project plan and technical specification
+
+I use Claude Code as an AI assistant on this project, and I'm open about it. [CLAUDE.md](CLAUDE.md) holds the rules it works under, and [docs/WORKFLOW.md](docs/WORKFLOW.md) describes how I use it. Hours where AI did the work are logged in Redmine.
 
 ## Running it on your machine
 

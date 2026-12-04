@@ -2,7 +2,7 @@
 
 Matinee is a cinema booking product made production-ready for the BJIT Academy YSD Batch 6 DevOps final project (1–30 Dec 2026). The application is deliberately small; the platform around it is the deliverable.
 
-Trainee ID: `30246` (name prefix `trainee-30246-matinee-`). Placeholder used throughout: `<region>` = AWS region (not decided yet, see [BUILD_PLAN.md](BUILD_PLAN.md#open-items)).
+Trainee ID: `30246` (name prefix `trainee-30246-matinee-`). AWS region: `us-east-1` (ADR-032).
 
 ---
 
@@ -312,7 +312,7 @@ Labels: `app.kubernetes.io/name`, `app.kubernetes.io/part-of: matinee`, `app.kub
 ```mermaid
 flowchart TB
     user([Customer]) -->|443 / 80| sg
-    subgraph aws["AWS &lt;region&gt;"]
+    subgraph aws["AWS us-east-1"]
       subgraph vpc["VPC trainee-&lt;id&gt;-matinee-vpc-main"]
         subgraph pub["Public subnet trainee-&lt;id&gt;-matinee-subnet-public-a"]
           sg["SG trainee-&lt;id&gt;-matinee-sg-app<br/>in: 80, 443 only"]
@@ -509,12 +509,13 @@ Checked in Cost Explorer twice a week (filtered by tag `Owner`).
 matinee/
 ├── CLAUDE.md
 ├── README.md
-├── docs/
+├── deliverables/              client documents: BRD, WBS, project plan, tech spec + architecture diagram, Redmine plan, recovery plan, cost report, release declaration
+│   └── runbooks/              operate / fix / rebuild procedures
+├── docs/                      engineering notes
 │   ├── ARCHITECTURE.md        this file
 │   ├── DECISIONS.md           decision records
 │   ├── BUILD_PLAN.md          order of work, status, open items
-│   ├── deliverables/          BRD, WBS, project plan, tech spec, runbook, recovery plan, cost report, release declaration
-│   └── runbooks/              operate / fix / rebuild procedures
+│   └── WORKFLOW.md            how Claude Code is used on this project
 ├── services/
 │   ├── frontend/
 │   ├── user-svc/
