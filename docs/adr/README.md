@@ -13,7 +13,7 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 007 | [Redis for seat holds](0007-redis-for-seat-holds.md) | Accepted |
 | 008 | [RS256 JWT verified locally by each service](0008-rs256-jwt-verified-locally-by-each-service.md) | Accepted |
 | 009 | [Mock payment with idempotency key](0009-mock-payment-with-idempotency-key.md) | Accepted |
-| 010 | [DEV on a Vagrant + VirtualBox VM, not WSL](0010-dev-on-a-vagrant-virtualbox-vm-not-wsl.md) | Accepted |
+| 010 | [DEV on a Vagrant + VirtualBox VM, not WSL](0010-dev-on-a-vagrant-virtualbox-vm-not-wsl.md) | Accepted (RAM changed to 7 GiB by ADR-046) |
 | 011 | [PROD on k3s on a single EC2 instance](0011-prod-on-k3s-on-a-single-ec2-instance.md) | Accepted |
 | 012 | [One bootstrap script for DEV and PROD](0012-one-bootstrap-script-for-dev-and-prod.md) | Accepted |
 | 013 | [Data stores as own StatefulSets with official images](0013-data-stores-as-own-statefulsets-with-official-images.md) | Accepted |
@@ -49,3 +49,4 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 043 | [Container images and the local compose stack](0043-container-images-and-the-local-compose-stack.md) | Accepted |
 | 044 | [Grafana on the engineer's laptop; Prometheus and Alertmanager stay in each cluster](0044-grafana-on-the-engineer-s-laptop-prometheus-and-alertmanager.md) | Accepted |
 | 045 | [Commit messages start with the Redmine reference: `refs #<ticket> <summary>`](0045-commit-messages-start-with-the-redmine-reference-refs-ticket.md) | Accepted |
+| 046 | [DEV VM memory 7 GiB instead of 10 GiB](0046-dev-vm-memory-7-gib-instead-of-10-gib.md) | Accepted |

@@ -93,7 +93,7 @@ Matinee lets customers browse movies and shows, pick seats, pay and receive an e
 
 - The engineering lead answers open questions (second EBS volume, VPC CIDR) within the first two weeks.
 - No real customers: a data generator creates realistic daily bookings through the public API.
-- The laptop can run a 4 vCPU / 10 GiB VM next to Windows (checked on the first DEV day).
+- The laptop (16 GB RAM) can run a 4 vCPU / 7 GiB VM next to Windows (checked on the first DEV day; 10 GiB left Windows too little, ADR-046).
 - Reports show business numbers only (no names, emails or card numbers).
 
 ## 8. Success measures

@@ -328,7 +328,7 @@ Done when: Running the script twice on a fresh Ubuntu 24.04 machine gives a Read
 
 ```text
 Goal: DEV is a real virtual machine defined in code (must-haves 1 and 2).
-Approach: infra/dev-vm/Vagrantfile: Ubuntu 24.04, VirtualBox, 4 vCPU, 10 GiB, private IP 192.168.56.10, provisioned by install-k3s.sh. Add matinee.local names to the Windows hosts file. Check VirtualBox speed on top of Hyper-V (fallback: Hyper-V provider, ADR-010).
+Approach: infra/dev-vm/Vagrantfile: Ubuntu 24.04, VirtualBox, 4 vCPU, 7 GiB (ADR-046), private IP 192.168.56.10, provisioned by install-k3s.sh. Add matinee.local names to the Windows hosts file. Check VirtualBox speed on top of Hyper-V (fallback: Hyper-V provider, ADR-010).
 Done when: vagrant up from an empty state gives a Ready k3s node reachable at 192.168.56.10, and kubectl works from the laptop.
 ```
 
