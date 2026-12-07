@@ -59,7 +59,7 @@ Two Kubernetes clusters built the same way (one bootstrap script), one CI server
 
 | | DEV | PROD |
 |---|---|---|
-| Host | Vagrant VM, VirtualBox, Ubuntu 24.04, 4 vCPU, 10 GiB, IP `192.168.56.10` | EC2 `t3a.medium` (2 vCPU, 4 GiB), Ubuntu 24.04, public subnet |
+| Host | Vagrant VM, VirtualBox, Ubuntu 24.04, 4 vCPU, 7 GiB, IP `192.168.56.10` | EC2 `t3a.medium` (2 vCPU, 4 GiB), Ubuntu 24.04, public subnet |
 | Built by | `infra/dev-vm/Vagrantfile` → `infra/bootstrap/install-k3s.sh` | Terraform (`infra/terraform/prod`) → user-data → same `install-k3s.sh` |
 | Kubernetes | k3s, single node | k3s, single node |
 | Deployments | Argo CD → `deploy/argocd/dev` | Argo CD → `deploy/argocd/prod` |
@@ -76,7 +76,7 @@ Same bootstrap script, same manifests (Kustomize overlays differ only in image t
 
 ## 4. DEV environment
 
-- **VM** defined in the `Vagrantfile`: box Ubuntu 24.04, 4 vCPU, 10 GiB RAM, private network `192.168.56.10`. Provisioning runs `install-k3s.sh` with DEV variables. `vagrant destroy -f && vagrant up` rebuilds DEV from scratch (ADR-010).
+- **VM** defined in the `Vagrantfile`: box Ubuntu 24.04, 4 vCPU, 7 GiB RAM (ADR-046), private network `192.168.56.10`. Provisioning runs `install-k3s.sh` with DEV variables. `vagrant destroy -f && vagrant up` rebuilds DEV from scratch (ADR-010).
 - **k3s** with its bundled Traefik (Gateway API provider on), ServiceLB, local-path storage, metrics-server and NetworkPolicy enforcement.
 - **Jenkins** runs in Docker Compose on the same VM, outside the cluster, configured as code (JCasC, `ci/jenkins/`), jobs from the repo, polling GitHub (GitHub cannot reach the laptop). It uses the engineer's key only to assume `role-ci` (ECR push only) (ADR-015).
 - **Argo CD** (trimmed: no Dex, notifications or ApplicationSet controller) syncs `deploy/argocd/dev` (app of apps).
@@ -276,6 +276,7 @@ Local measurement so far: the whole app with its data stores uses ~530 MiB.
 | k3s | v1.37.3+k3s1 |
 | Traefik | 3.7.19 in k3s (bundled); compose still v3.8.0, to be aligned |
 | Gateway API CRDs | v1.6.3, standard channel |
+| Vagrant box (DEV VM) | bento/ubuntu-24.04 202510.26.0 |
 
 Argo CD, Argo Rollouts, Jenkins, Terraform and chart versions are pinned when first installed (W2) and recorded in the final specification.
 

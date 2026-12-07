@@ -1,0 +1,33 @@
+# DEV environment: one Ubuntu 24.04 VM running single-node k3s (ADR-010, ADR-012).
+# Rebuild from scratch:  vagrant destroy -f; vagrant up   (run in this folder)
+
+NODE_IP = "192.168.56.10"
+
+Vagrant.configure("2") do |config|
+  config.vm.box = "bento/ubuntu-24.04"
+  config.vm.box_version = "202510.26.0"
+  config.vm.box_check_update = false
+  config.vm.hostname = "matinee-dev"
+
+  # VirtualBox runs on top of Hyper-V on this laptop (WSL2 is on), so the first boot can be slow.
+  config.vm.boot_timeout = 600
+
+  # Host-only network: the laptop reaches the VM at a fixed address (hosts file, kubectl).
+  config.vm.network "private_network", ip: NODE_IP
+
+  # Nothing from the repo is needed inside the VM: the provisioner uploads the script itself.
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+
+  config.vm.provider "virtualbox" do |vb|
+    vb.name = "matinee-dev"
+    vb.cpus = 4
+    vb.memory = 7168  # 7 GiB, leaves ~9 GiB for Windows on the 16 GB laptop (ADR-046)
+    vb.gui = false
+    # Let the VM resolve DNS through Windows (works on networks where NAT DNS does not).
+    vb.customize ["modifyvm", :id, "--natdnshostresolver1", "on"]
+  end
+
+  # Same script as PROD; safe to re-run with "vagrant provision".
+  config.vm.provision "k3s", type: "shell", path: "../bootstrap/install-k3s.sh",
+    env: { "MATINEE_ENV" => "dev", "NODE_IP" => NODE_IP }
+end
