@@ -5,9 +5,9 @@ Matinee is a small cinema booking app: you browse movies, pick a show, choose yo
 The app itself is deliberately simple. It exists so there's something real to build a platform around for my BJIT Academy YSD6 DevOps final project: containers, Kubernetes, CI/CD, infrastructure on AWS and monitoring. If you want the bigger picture, these are the docs to read:
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the pieces fit together
-- [docs/DECISIONS.md](docs/DECISIONS.md): why things are the way they are
+- [docs/adr/](docs/adr/README.md): why things are the way they are (one decision record per file)
 - [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md): what's done and what's next
-- [deliverables/](deliverables/): the documents for the client: requirements (BRD), work breakdown, project plan and technical specification
+- The documents for the client, in `docs/`: [requirements (BRD)](docs/01-brd.md), [work breakdown](docs/02-wbs.md), [project plan](docs/03-project-plan.md), [technical specification](docs/04-technical-specification.md) with the [architecture diagram](docs/diagrams/architecture-v1.png), and the [Redmine plan](docs/redmine-plan.md)
 
 I use Claude Code as an AI assistant on this project, and I'm open about it. [CLAUDE.md](CLAUDE.md) holds the rules it works under, and [docs/WORKFLOW.md](docs/WORKFLOW.md) describes how I use it. Hours where AI did the work are logged in Redmine.
 

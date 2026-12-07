@@ -5,9 +5,9 @@
 | Project | Matinee: cinema booking product made production-ready |
 | Client | The Matinee start-up (represented by the engineering lead) |
 | Contractor | Fahim Ahmed, DevOps engineer (trainee `30246`) |
-| Engagement | 1–30 December 2026, 20 working days |
-| Version | 1.0, Checkpoint 1 (Fri 4 Dec 2026) |
-| Related | [Project Plan](PROJECT_PLAN.md) · [WBS](WBS.md) · [Technical Specification v1](TECH_SPEC_v1.md) · [Redmine plan](REDMINE_PLAN.md) |
+| Engagement | 1–29 December 2026, 19 working days |
+| Version | 1.1, Mon 7 Dec 2026: schedule dates only (final freeze 24 Dec, presentation 28/29 Dec). v1.0: Checkpoint 1, Fri 4 Dec |
+| Related | [Project Plan](03-project-plan.md) · [WBS](02-wbs.md) · [Technical Specification v1](04-technical-specification.md) · [Redmine plan](redmine-plan.md) |
 
 ---
 
@@ -82,7 +82,7 @@ Matinee lets customers browse movies and shows, pick seats, pay and receive an e
 
 | Area | Constraint |
 |---|---|
-| Time | 20 working days; checkpoints 4, 11, 18, 24 Dec; final freeze 29 Dec; presentation 30 Dec; no work 16 and 25 Dec |
+| Time | 19 working days; checkpoints 4, 11, 18, 24 Dec; final freeze 24 Dec, 17:00 (same day as Checkpoint 4); presentation Mon 28 or Tue 29 Dec, with the clean-up proof and reflection the same day; no work 16 and 25 Dec |
 | AWS | One region; one `t3a.medium` server; gp3 storage up to 30 GB; no NAT gateway, Elastic IP or load balancer; names start with `trainee-30246-`; 5 tags on every resource; IAM roles need the trainee boundary; everything from code |
 | Budget | Only the assigned AWS access; no paid third-party services, domains or certificates |
 | Data | Databricks Free Edition (push only, daily quota) |

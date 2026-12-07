@@ -1,13 +1,13 @@
 # Matinee
 
-Cinema booking app made production-ready for the BJIT Academy YSD6 DevOps final project (1–30 Dec 2026). The platform is the deliverable; the app stays minimal and mock-heavy.
+Cinema booking app made production-ready for the BJIT Academy YSD6 DevOps final project (1–29 Dec 2026). The platform is the deliverable; the app stays minimal and mock-heavy.
 
 ## Read first
 - `docs/ARCHITECTURE.md` — services, APIs, data model, environments, naming. Source of truth.
-- `docs/DECISIONS.md` — decision records (ADR-001…). Don't contradict an Accepted ADR; propose a new one instead.
+- `docs/adr/` — decision records, one file each (`0001-….md`; index in `docs/adr/README.md`). Don't contradict an Accepted ADR; propose a new one instead.
 - `docs/BUILD_PLAN.md` — order of work, current status, open items.
 - `services/<name>/README.md` — per-service details once the service exists.
-- `deliverables/` — client documents (BRD, WBS, project plan, tech spec, Redmine plan with ticket descriptions; later runbooks, recovery plan, cost report). Keep them in step with ARCHITECTURE.md.
+- Client documents, in `docs/` under the Documentation Guideline names: `01-brd.md`, `02-wbs.md`, `03-project-plan.md`, `04-technical-specification.md` (diagram in `docs/diagrams/`), `redmine-plan.md` (every ticket with dates and descriptions); in W4 `06-runbook.md`, `07-recovery.md`, `08-cost-report.md`, `09-release-declaration.md`. Keep them in step with ARCHITECTURE.md.
 
 ## Hard rules
 - Never `git commit`, `git push`, rewrite history or switch branches. The engineer commits.
@@ -21,7 +21,7 @@ Cinema booking app made production-ready for the BJIT Academy YSD6 DevOps final 
 - Commit message format to suggest: `refs #<ticket> <summary>`: the Redmine reference first, then a short lowercase summary; no `<type>(<scope>):` prefix (ADR-045). Branch names: `<type>/RM-<ticket>-<short-desc>`, e.g. `feature/RM-659341-implement-booking-service` (ADR-039).
 
 ## After every change
-1. Update the affected docs: ARCHITECTURE.md (contracts, env vars, layout), the service README, BUILD_PLAN.md (tick boxes, add a status-log row), DECISIONS.md if a decision was made or changed, and the documents in `deliverables/` if what they describe changed.
+1. Update the affected docs: ARCHITECTURE.md (contracts, env vars, layout), the service README, BUILD_PLAN.md (tick boxes, add a status-log row), a new or superseding record in `docs/adr/` if a decision was made or changed, and the client documents in `docs/` if what they describe changed.
 2. Run the service's tests and linter and report the real result.
 3. Suggest a commit message; don't commit.
 

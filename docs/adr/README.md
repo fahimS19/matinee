@@ -1,0 +1,51 @@
+# Matinee — Decision Records
+
+Format (handbook §5.1): problem, options, decision, why, consequences. Status: `Accepted`, `Proposed` (needs a check or approval), `Superseded by ADR-nnn`. One file per record (`NNNN-<title>.md`); add a new record as the next number and a row in this index; never delete one — supersede it.
+
+| ADR | Title | Status |
+|---|---|---|
+| 001 | [Write own application code](0001-write-own-application-code.md) | Accepted |
+| 002 | [Languages: Go, Node.js (TypeScript), Python](0002-languages-go-node-js-typescript-python.md) | Accepted |
+| 003 | [REST/JSON between services, not gRPC](0003-rest-json-between-services-not-grpc.md) | Accepted |
+| 004 | [RabbitMQ for background work](0004-rabbitmq-for-background-work.md) | Accepted |
+| 005 | [One PostgreSQL server, one database and login per service](0005-one-postgresql-server-one-database-and-login-per-service.md) | Accepted |
+| 006 | [MongoDB for the catalog](0006-mongodb-for-the-catalog.md) | Accepted |
+| 007 | [Redis for seat holds](0007-redis-for-seat-holds.md) | Accepted |
+| 008 | [RS256 JWT verified locally by each service](0008-rs256-jwt-verified-locally-by-each-service.md) | Accepted |
+| 009 | [Mock payment with idempotency key](0009-mock-payment-with-idempotency-key.md) | Accepted |
+| 010 | [DEV on a Vagrant + VirtualBox VM, not WSL](0010-dev-on-a-vagrant-virtualbox-vm-not-wsl.md) | Accepted |
+| 011 | [PROD on k3s on a single EC2 instance](0011-prod-on-k3s-on-a-single-ec2-instance.md) | Accepted |
+| 012 | [One bootstrap script for DEV and PROD](0012-one-bootstrap-script-for-dev-and-prod.md) | Accepted |
+| 013 | [Data stores as own StatefulSets with official images](0013-data-stores-as-own-statefulsets-with-official-images.md) | Accepted |
+| 014 | [PROD network: one public subnet, no NAT, admin via SSM](0014-prod-network-one-public-subnet-no-nat-admin-via-ssm.md) | Accepted |
+| 015 | [Jenkins for CI, inside the DEV VM](0015-jenkins-for-ci-inside-the-dev-vm.md) | Accepted |
+| 016 | [GitOps with Argo CD; Jenkins writes image tags to Git](0016-gitops-with-argo-cd-jenkins-writes-image-tags-to-git.md) | Accepted |
+| 017 | [Argo Rollouts canary with automatic rollback](0017-argo-rollouts-canary-with-automatic-rollback.md) | Accepted |
+| 018 | [Kustomize for own apps, Helm for third-party components](0018-kustomize-for-own-apps-helm-for-third-party-components.md) | Accepted |
+| 019 | [One registry (ECR), immutable tags, promote the same image](0019-one-registry-ecr-immutable-tags-promote-the-same-image.md) | Accepted |
+| 020 | [Secrets: SSM + External Secrets (PROD), Sealed Secrets (DEV)](0020-secrets-ssm-external-secrets-prod-sealed-secrets-dev.md) | Accepted |
+| 021 | [Observability: Prometheus stack + Fluent Bit → CloudWatch](0021-observability-prometheus-stack-fluent-bit-cloudwatch.md) | Accepted |
+| 022 | [Alerts by SNS email; CloudWatch watchdog for the server](0022-alerts-by-sns-email-cloudwatch-watchdog-for-the-server.md) | Accepted |
+| 023 | [Backups: logical dumps to S3 + EBS snapshots](0023-backups-logical-dumps-to-s3-ebs-snapshots.md) | Accepted |
+| 024 | [Scheduled start/stop with EventBridge Scheduler](0024-scheduled-start-stop-with-eventbridge-scheduler.md) | Accepted |
+| 025 | [Data flow: export job → S3 raw → Databricks (push)](0025-data-flow-export-job-s3-raw-databricks-push.md) | Accepted |
+| 026 | [Data generator drives the public API](0026-data-generator-drives-the-public-api.md) | Accepted |
+| 027 | [TLS with a self-signed certificate on the Gateway](0027-tls-with-a-self-signed-certificate-on-the-gateway.md) | Accepted |
+| 028 | [Monorepo, trunk-based branching, Conventional Commits](0028-monorepo-trunk-based-branching-conventional-commits.md) | Accepted |
+| 029 | [Terraform with S3 remote state and native locking](0029-terraform-with-s3-remote-state-and-native-locking.md) | Accepted |
+| 030 | [Admin UIs private, reached by SSM port forwarding](0030-admin-uis-private-reached-by-ssm-port-forwarding.md) | Accepted |
+| 031 | [Per-workload AWS access on k3s](0031-per-workload-aws-access-on-k3s-proposed.md) | Proposed |
+| 032 | [AWS region: us-east-1](0032-aws-region-us-east-1.md) | Accepted |
+| 033 | [Two EBS volumes (root 20 GB + data 10 GB)](0033-two-ebs-volumes-root-20-gb-data-10-gb-proposed.md) | Proposed |
+| 034 | [Gateway: Traefik controller with the Kubernetes Gateway API](0034-gateway-traefik-controller-with-the-kubernetes-gateway-api.md) | Accepted |
+| 035 | [Database schema created by the service at startup (embedded, idempotent SQL)](0035-database-schema-created-by-the-service-at-startup-embedded-i.md) | Accepted |
+| 036 | [Catalog seed inside catalog-svc, stable ids and upserts](0036-catalog-seed-inside-catalog-svc-stable-ids-and-upserts.md) | Accepted |
+| 037 | [catalog-svc has no authentication](0037-catalog-svc-has-no-authentication.md) | Accepted |
+| 038 | [Transactional outbox for `booking.confirmed`](0038-transactional-outbox-for-booking-confirmed.md) | Accepted |
+| 039 | [Branch names `<type>/RM-<ticket>-<desc>`; LF line endings for Go and shell files](0039-branch-names-type-rm-ticket-desc-lf-line-endings-for-go-and.md) | Accepted |
+| 040 | [notification-svc: quorum queue with delivery limit, reject-based retry, in-memory dedupe](0040-notification-svc-quorum-queue-with-delivery-limit-reject-bas.md) | Accepted |
+| 041 | [Frontend keeps the login token in `sessionStorage`](0041-frontend-keeps-the-login-token-in-sessionstorage.md) | Accepted |
+| 042 | [Python transitive dependencies locked with `constraints.txt`](0042-python-transitive-dependencies-locked-with-constraints-txt.md) | Accepted |
+| 043 | [Container images and the local compose stack](0043-container-images-and-the-local-compose-stack.md) | Accepted |
+| 044 | [Grafana on the engineer's laptop; Prometheus and Alertmanager stay in each cluster](0044-grafana-on-the-engineer-s-laptop-prometheus-and-alertmanager.md) | Accepted |
+| 045 | [Commit messages start with the Redmine reference: `refs #<ticket> <summary>`](0045-commit-messages-start-with-the-redmine-reference-refs-ticket.md) | Accepted |

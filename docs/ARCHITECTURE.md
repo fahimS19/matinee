@@ -1,6 +1,6 @@
 # Matinee — Architecture
 
-Matinee is a cinema booking product made production-ready for the BJIT Academy YSD Batch 6 DevOps final project (1–30 Dec 2026). The application is deliberately small; the platform around it is the deliverable.
+Matinee is a cinema booking product made production-ready for the BJIT Academy YSD Batch 6 DevOps final project (1–29 Dec 2026). The application is deliberately small; the platform around it is the deliverable.
 
 Trainee ID: `30246` (name prefix `trainee-30246-matinee-`). AWS region: `us-east-1` (ADR-032).
 
@@ -509,11 +509,13 @@ Checked in Cost Explorer twice a week (filtered by tag `Owner`).
 matinee/
 ├── CLAUDE.md
 ├── README.md
-├── deliverables/              client documents: BRD, WBS, project plan, tech spec + architecture diagram, Redmine plan, recovery plan, cost report, release declaration
-│   └── runbooks/              operate / fix / rebuild procedures
-├── docs/                      engineering notes
+├── docs/                      client documents (Documentation Guideline names) and engineering notes
+│   ├── 01-brd.md … 04-technical-specification.md   BRD, WBS, project plan, technical specification
+│   ├── 06-runbook.md … 09-release-declaration.md    runbook, recovery plan, cost report, release declaration (W4)
+│   ├── redmine-plan.md        every Redmine ticket with dates and descriptions
+│   ├── diagrams/              architecture diagram (.drawio source + .png)
+│   ├── adr/                   decision records, one file each (README.md = index)
 │   ├── ARCHITECTURE.md        this file
-│   ├── DECISIONS.md           decision records
 │   ├── BUILD_PLAN.md          order of work, status, open items
 │   └── WORKFLOW.md            how Claude Code is used on this project
 ├── services/
@@ -573,7 +575,7 @@ Each service folder: source, tests, `Dockerfile` + `.dockerignore`, `README.md` 
 | Log group                                     | `/trainee-30246/matinee/<service>`                                                                                                                                | `/trainee-30246/matinee/booking-svc`                |
 | SSM parameter                                 | `/trainee-30246/matinee/<name>`                                                                                                                                   | `/trainee-30246/matinee/databricks-token`           |
 | Image tag                                     | 7-char git SHA of the source commit (immutable)                                                                                                                   | `booking-svc:a1b2c3d`                               |
-| Release tag                                   | `vMAJOR.MINOR.PATCH`; final release `v1.0.0` on 29 Dec                                                                                                            |                                                     |
+| Release tag                                   | `vMAJOR.MINOR.PATCH`; final release `v1.0.0` on 24 Dec                                                                                                            |                                                     |
 | Kubernetes objects                            | service name as resource name; namespaces per §3.1; standard `app.kubernetes.io/*` labels                                                                         |                                                     |
 | Gateway objects                               | Gateway `matinee-gateway`; HTTPRoute = service name; canary Service `<service>-canary`; TLS Secret `matinee-tls`                                                  | `booking-svc`, `booking-svc-canary`                 |
 | Git branch (ADR-039)                          | `<type>/RM-<ticket>-<short-desc>` with type `feature`, `fix`, `infra`, `ci`, `deploy`, `docs`, `data`, `chore`                                                    | `feature/RM-659341-implement-booking-service`       |
