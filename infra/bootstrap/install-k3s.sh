@@ -1,0 +1,189 @@
+#!/usr/bin/env bash
+# Installs a single-node k3s with Traefik as the Gateway API controller.
+# The same script builds DEV (Vagrant provisioner) and PROD (EC2 user-data): ADR-012, ADR-034, ADR-027.
+# Safe to run again: every step checks the current state first.
+#
+# Environment variables:
+#   MATINEE_ENV    dev | prod (required)
+#   NODE_IP        IP address the node uses for Kubernetes traffic (required; DEV: 192.168.56.10)
+#   STORAGE_PATH   folder for local-path volumes (optional; PROD: the data volume)
+#
+# Run as root, for example:  sudo MATINEE_ENV=dev NODE_IP=192.168.56.10 ./install-k3s.sh
+set -euo pipefail
+
+# Pinned versions. Traefik 3.7.19 is the one bundled with this k3s release, and it is built
+# against Gateway API v1.6.3. k3s does not ship the Gateway API CRDs, so they are installed here.
+K3S_VERSION="v1.37.3+k3s1"
+K3S_INSTALLER_SHA256="ed01f89fd977bf20ac1516bbebf8370bf3ddbaa55dac8aba610956a4c78cc00b"
+GATEWAY_API_VERSION="v1.6.3"
+GATEWAY_API_SHA256="356c2b8e286a964dc20995435659ad1095386329974793af10bbfe3eff977fe5"
+
+K3S_CONFIG=/etc/rancher/k3s/config.yaml
+TRAEFIK_CONFIG=/var/lib/rancher/k3s/server/manifests/traefik-config.yaml
+WORK_DIR=$(mktemp -d)
+trap 'rm -rf "$WORK_DIR"' EXIT
+
+log() { echo "[install-k3s] $*"; }
+fail() { echo "[install-k3s] ERROR: $*" >&2; exit 1; }
+kubectl() { k3s kubectl "$@"; }
+
+# download URL SHA256 FILE: fetch a file and stop if its checksum is not the pinned one.
+download() {
+  curl -sfL --retry 3 -o "$3" "$1" || fail "download failed: $1"
+  echo "$2  $3" | sha256sum --check --status || fail "checksum mismatch: $1"
+}
+
+# write_if_changed FILE: write stdin to FILE only when the content differs.
+# Returns 0 when the file was written, 1 when it was already up to date.
+write_if_changed() {
+  local new="$WORK_DIR/new"
+  cat > "$new"
+  if [[ -f "$1" ]] && cmp -s "$new" "$1"; then
+    return 1
+  fi
+  mkdir -p "$(dirname "$1")"
+  install -m 0600 "$new" "$1"
+}
+
+# wait_for SECONDS DESCRIPTION COMMAND...: retry COMMAND every 5 seconds until it succeeds.
+wait_for() {
+  local timeout=$1 what=$2
+  shift 2
+  local waited=0
+  until "$@" > /dev/null 2>&1; do
+    (( waited >= timeout )) && fail "timed out after ${timeout}s waiting for $what"
+    sleep 5
+    waited=$(( waited + 5 ))
+  done
+  log "$what: ok"
+}
+
+# --- 1. Check the input -------------------------------------------------------
+[[ $EUID -eq 0 ]] || fail "run as root"
+case "${MATINEE_ENV:-}" in
+  dev | prod) ;;
+  *) fail "MATINEE_ENV must be dev or prod" ;;
+esac
+[[ -n "${NODE_IP:-}" ]] || fail "NODE_IP is required"
+
+# Flannel must use the interface that holds NODE_IP. On the Vagrant VM the first interface
+# is VirtualBox NAT (10.0.2.15), which would otherwise be picked.
+NODE_IFACE=$(ip -o -4 addr show | awk -v ip="$NODE_IP" '{ split($4, a, "/"); if (a[1] == ip) print $2 }')
+[[ -n "$NODE_IFACE" ]] || fail "no network interface has the address $NODE_IP"
+log "environment $MATINEE_ENV, node IP $NODE_IP on $NODE_IFACE"
+
+# --- 2. k3s settings and the Traefik values (read by k3s at start) ------------
+config_changed=false
+if {
+  echo "node-ip: $NODE_IP"
+  echo "flannel-iface: $NODE_IFACE"
+  echo "tls-san:"
+  echo "  - $NODE_IP"
+  echo "write-kubeconfig-mode: \"0600\""
+  if [[ -n "${STORAGE_PATH:-}" ]]; then
+    echo "default-local-storage-path: $STORAGE_PATH"
+  fi
+} | write_if_changed "$K3S_CONFIG"; then
+  config_changed=true
+  log "wrote $K3S_CONFIG"
+fi
+
+# k3s merges these values into its bundled Traefik chart. The chart then creates the GatewayClass
+# "traefik"; its own default Gateway is turned off because matinee-gateway lives in Git.
+if {
+  cat <<'EOF'
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    providers:
+      kubernetesGateway:
+        enabled: true
+    gateway:
+      enabled: false
+EOF
+  if [[ "$MATINEE_ENV" == prod ]]; then
+    cat <<'EOF'
+    ports:
+      web:
+        http:
+          redirections:
+            entryPoint:
+              to: websecure
+              scheme: https
+              permanent: true
+EOF
+  fi
+} | write_if_changed "$TRAEFIK_CONFIG"; then
+  log "wrote $TRAEFIK_CONFIG"
+fi
+
+# --- 3. Install k3s (skipped when the pinned version is already installed) ---
+installed_version=""
+if command -v k3s > /dev/null; then
+  installed_version=$(k3s --version | awk 'NR == 1 { print $3 }')
+fi
+
+if [[ "$installed_version" == "$K3S_VERSION" ]]; then
+  log "k3s $K3S_VERSION already installed"
+  if [[ "$config_changed" == true ]]; then
+    log "k3s settings changed: restarting k3s"
+    systemctl restart k3s
+  fi
+else
+  log "installing k3s $K3S_VERSION"
+  # The installer is taken from the release tag, not get.k3s.io, so it cannot change under us.
+  download "https://raw.githubusercontent.com/k3s-io/k3s/${K3S_VERSION}/install.sh" \
+    "$K3S_INSTALLER_SHA256" "$WORK_DIR/k3s-install.sh"
+  INSTALL_K3S_VERSION="$K3S_VERSION" sh "$WORK_DIR/k3s-install.sh"
+fi
+
+wait_for 180 "Kubernetes API" kubectl get --raw=/readyz
+
+# --- 4. Gateway API CRDs ------------------------------------------------------
+# The Traefik chart cannot create the GatewayClass until these exist; its install job
+# retries on its own, so installing them right after the API is up is enough.
+crd_version=$(kubectl get crd gateways.gateway.networking.k8s.io \
+  -o jsonpath='{.metadata.annotations.gateway\.networking\.k8s\.io/bundle-version}' 2> /dev/null || true)
+if [[ "$crd_version" == "$GATEWAY_API_VERSION" ]]; then
+  log "Gateway API CRDs $GATEWAY_API_VERSION already installed"
+else
+  log "installing Gateway API CRDs $GATEWAY_API_VERSION (standard channel)"
+  download "https://github.com/kubernetes-sigs/gateway-api/releases/download/${GATEWAY_API_VERSION}/standard-install.yaml" \
+    "$GATEWAY_API_SHA256" "$WORK_DIR/gateway-api.yaml"
+  # Server-side apply: the CRDs are too large for the last-applied annotation of a client-side apply.
+  kubectl apply --server-side --force-conflicts -f "$WORK_DIR/gateway-api.yaml"
+fi
+kubectl wait --for=condition=Established --timeout=60s \
+  crd/gatewayclasses.gateway.networking.k8s.io crd/gateways.gateway.networking.k8s.io \
+  crd/httproutes.gateway.networking.k8s.io
+
+# --- 5. Wait for a working node and gateway controller ------------------------
+NODE_NAME=$(hostname | tr '[:upper:]' '[:lower:]')
+wait_for 180 "node $NODE_NAME registered" kubectl get node "$NODE_NAME"
+kubectl wait --for=condition=Ready --timeout=180s "node/$NODE_NAME"
+wait_for 300 "Traefik deployment created" kubectl -n kube-system get deployment traefik
+kubectl -n kube-system rollout status deployment/traefik --timeout=300s
+wait_for 300 "GatewayClass traefik created" kubectl get gatewayclass traefik
+kubectl wait --for=condition=Accepted --timeout=120s gatewayclass/traefik
+
+# --- 6. PROD only: self-signed certificate for the Gateway's HTTPS listener ---
+if [[ "$MATINEE_ENV" == prod ]]; then
+  kubectl create namespace platform --dry-run=client -o yaml | kubectl apply -f -
+  if kubectl -n platform get secret matinee-tls > /dev/null 2>&1; then
+    log "Secret platform/matinee-tls already exists"
+  else
+    # The public IP changes on every start (no Elastic IP), so the certificate names no IP:
+    # the browser warns either way (ADR-027). The key stays on the node, never in Git.
+    openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=matinee" \
+      -keyout "$WORK_DIR/tls.key" -out "$WORK_DIR/tls.crt" 2> /dev/null
+    kubectl -n platform create secret tls matinee-tls \
+      --cert="$WORK_DIR/tls.crt" --key="$WORK_DIR/tls.key"
+    log "created Secret platform/matinee-tls"
+  fi
+fi
+
+log "done: k3s $K3S_VERSION, GatewayClass traefik accepted"

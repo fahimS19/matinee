@@ -279,12 +279,21 @@ Rules:
 
 k3s settings (both): bundled Traefik and ServiceLB kept (Traefik binds 80/443 on the node) with Traefik's Gateway API provider enabled, metrics-server kept (HPA), local-path storage (PROD path on the data volume), NetworkPolicy enforcement on (built in).
 
+**`infra/bootstrap/install-k3s.sh`** (ADR-012) installs the cluster in both environments and can be run again safely. Pinned: k3s `v1.37.3+k3s1` (bundles Traefik 3.7.19) and the Gateway API `v1.6.3` standard-channel CRDs, which k3s does not ship; both downloads are checked against a pinned SHA-256. It writes `/etc/rancher/k3s/config.yaml` and the Traefik `HelmChartConfig`, and waits until the node is Ready and GatewayClass `traefik` is Accepted.
+
+| Variable       | Required  | DEV               | PROD                                       |
+| -------------- | --------- | ----------------- | ------------------------------------------ |
+| `MATINEE_ENV`  | yes       | `dev`             | `prod` (adds `matinee-tls` + HTTP → HTTPS) |
+| `NODE_IP`      | yes       | `192.168.56.10`   | the instance's private IP                  |
+| `STORAGE_PATH` | no        | — (k3s default)   | folder on the data volume (local-path)     |
+
 **Gateway (ADR-034).** Traefik is the controller; routing is written with the Kubernetes Gateway API, not Ingress.
 
 | Object                          | Where                                                   | Content                                                                                                                                                                                                 |
 | ------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Traefik `HelmChartConfig`       | written by `install-k3s.sh` to the k3s manifests folder | Gateway API provider on; chart's default Gateway off; PROD: `web` → `websecure` redirect                                                                                                                |
-| `GatewayClass` `traefik`        | created by the Traefik chart                            | —                                                                                                                                                                                                       |
+| Gateway API CRDs (`v1.6.3`)     | installed by `install-k3s.sh` (not shipped with k3s)    | standard channel: `GatewayClass`, `Gateway`, `HTTPRoute`, `GRPCRoute`, `ReferenceGrant`, `BackendTLSPolicy`, `ListenerSet`, `TCPRoute`, `TLSRoute`, `UDPRoute`                                         |
+| `GatewayClass` `traefik`        | created by the Traefik chart                            | controller `traefik.io/gateway-controller`                                                                                                                                                              |
 | `Gateway` `matinee-gateway`     | `deploy/platform/gateway/`, namespace `platform`        | DEV: listener `http` (port 8000). PROD: `http` (8000) + `https` (8443, TLS terminate, Secret `matinee-tls`). Routes allowed from namespaces labelled `matinee.io/gateway-access: "true"`                |
 | `HTTPRoute` per exposed service | `deploy/apps/<service>/base/httproute.yaml`             | `/` → frontend, `/api/users` → user-svc, `/api/catalog` → catalog-svc, `/api/booking` → booking-svc; `PathPrefix`, no rewrite; backendRefs = stable + canary Service (weights managed by Argo Rollouts) |
 | Admin `HTTPRoute`s (DEV only)   | `deploy/platform/gateway/dev/`                          | hosts `argocd.matinee.local`, `prometheus.matinee.local`, `mailpit.matinee.local`                                                                                                                         |

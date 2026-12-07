@@ -273,9 +273,11 @@ Local measurement so far: the whole app with its data stores uses ~530 MiB.
 | MongoDB | 8.0.38 |
 | Redis | 8.12.0 |
 | RabbitMQ | 4.4.1 |
-| Traefik | v3.8.0 (to be aligned with the k3s-bundled version) |
+| k3s | v1.37.3+k3s1 |
+| Traefik | 3.7.19 in k3s (bundled); compose still v3.8.0, to be aligned |
+| Gateway API CRDs | v1.6.3, standard channel |
 
-k3s, Argo CD, Argo Rollouts, Jenkins, Terraform and chart versions are pinned when first installed (W2) and recorded in the final specification.
+Argo CD, Argo Rollouts, Jenkins, Terraform and chart versions are pinned when first installed (W2) and recorded in the final specification.
 
 ## 16. Open items
 
@@ -284,4 +286,4 @@ k3s, Argo CD, Argo Rollouts, Jenkins, Terraform and chart versions are pinned wh
 | Second EBS volume allowed within the 30 GB limit (ADR-033) | W2 |
 | Assigned VPC CIDR | W2 |
 | Boundary allows `sts:AssumeRole` between own roles, Scheduler role, SNS email (ADR-031) | W2 (9 Dec) |
-| k3s Traefik supports Gateway API standard channel; CRDs bundled or installed separately | W2 |
+| ~~k3s Traefik supports Gateway API standard channel; CRDs bundled or installed separately~~ Done 7 Dec: supported; CRDs not bundled, installed by `install-k3s.sh` | W2 |
