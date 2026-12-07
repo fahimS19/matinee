@@ -67,7 +67,7 @@ Branch: `feature/RM-<ticket>-service-skeletons`
 ```text
 Task: create the skeleton for all six services (Redmine #<ticket>). This will be the first application-code commit.
 
-Read first: CLAUDE.md, docs/ARCHITECTURE.md §2.1, §2.2 and §11, docs/DECISIONS.md ADR-002 and ADR-003.
+Read first: CLAUDE.md, docs/ARCHITECTURE.md §2.1, §2.2 and §11, docs/adr/ ADR-002 and ADR-003.
 
 For each of services/user-svc, catalog-svc, booking-svc, payment-svc, notification-svc:
 - Project files for its stack from §2.1 (Go: one go.mod per service; Node: package.json + tsconfig; Python: pyproject.toml with a .venv made by `py -3.14 -m venv`). Pin dependency versions.
@@ -121,7 +121,7 @@ Branch: `feature/RM-<ticket>-user-svc`
 ```text
 Task: implement user-svc (Redmine #<ticket>) on top of its skeleton.
 
-Read first: CLAUDE.md, docs/ARCHITECTURE.md §2.2, §2.3, §2.4 (user-svc part), §2.5 (users database), docs/DECISIONS.md ADR-005 and ADR-008, services/user-svc/README.md.
+Read first: CLAUDE.md, docs/ARCHITECTURE.md §2.2, §2.3, §2.4 (user-svc part), §2.5 (users database), docs/adr/ ADR-005 and ADR-008, services/user-svc/README.md.
 
 Build:
 - POST /api/users/register, POST /api/users/login, GET /api/users/me exactly as §2.4 says.
@@ -189,7 +189,7 @@ Each README's commands default to 8080; set `$env:PORT` first. Remove everything
 ## 5. Closing prompt (every session)
 
 ```text
-Before I commit: confirm the docs are updated per CLAUDE.md (ARCHITECTURE.md, the service README, BUILD_PLAN.md tick boxes and status log, DECISIONS.md if anything was decided), re-run this service's tests and linter and show the output, list every file you created or changed, and give me the commit message.
+Before I commit: confirm the docs are updated per CLAUDE.md (ARCHITECTURE.md, the service README, BUILD_PLAN.md tick boxes and status log, a new record in docs/adr/ if anything was decided), re-run this service's tests and linter and show the output, list every file you created or changed, and give me the commit message.
 ```
 
 ---
@@ -255,7 +255,7 @@ The app is complete (PRs #1–#8). This session packages it. Because this is the
 ```text
 Task: Dockerfiles for every component and a root docker-compose.yml that runs the whole app locally (Redmine #<ticket>). BUILD_PLAN Phase 1 item 9 and "Dockerfiles per service".
 
-Read first: CLAUDE.md, docs/ARCHITECTURE.md §2.1, §2.2 (Image, Port, health rows), §2.5, §3 (Gateway table: the routes compose must mirror), §7, §11, docs/DECISIONS.md (ADR-034, ADR-035, ADR-036, ADR-040), docs/BUILD_PLAN.md open items (RabbitMQ topology), docs/WORKFLOW.md, and every services/*/README.md and tools/data-generator/README.md.
+Read first: CLAUDE.md, docs/ARCHITECTURE.md §2.1, §2.2 (Image, Port, health rows), §2.5, §3 (Gateway table: the routes compose must mirror), §7, §11, docs/adr/ (ADR-034, ADR-035, ADR-036, ADR-040), docs/BUILD_PLAN.md open items (RabbitMQ topology), docs/WORKFLOW.md, and every services/*/README.md and tools/data-generator/README.md.
 
 Build:
 - One Dockerfile per component (6 services, data-generator): multi-stage, pinned base images from §2.2 (never latest), non-root user, works with a read-only root filesystem (tmpfs only where needed), port 8080, .dockerignore each. Frontend: nginx-unprivileged serving the Vite build, SPA fallback, /healthz, no proxying (the gateway routes /api).
@@ -287,7 +287,7 @@ After compose, Phase 2 (platform) starts. Build those prompts the same way from 
 Start it in this folder and open with:
 
 ```text
-Read CLAUDE.md, docs/ARCHITECTURE.md, docs/DECISIONS.md, docs/BUILD_PLAN.md (Open items + Status log) and docs/WORKFLOW.md, and the handbook files I attach. Tell me where we are, anything in the docs that contradicts the handbook, and give me the prompt for the next session in the format of WORKFLOW.md §9.
+Read CLAUDE.md, docs/ARCHITECTURE.md, docs/adr/, docs/BUILD_PLAN.md (Open items + Status log) and docs/WORKFLOW.md, and the handbook files I attach. Tell me where we are, anything in the docs that contradicts the handbook, and give me the prompt for the next session in the format of WORKFLOW.md §9.
 ```
 
 The docs are the memory: if something was decided in a chat, it is lost unless it ends up in one of these files.

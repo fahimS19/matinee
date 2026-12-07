@@ -1,0 +1,29 @@
+# ADR-043 Container images and the local compose stack
+
+- **Problem:** Every component needs an image (§2.2: multi-stage, non-root, read-only root FS, pinned), and the whole app must run locally as it will in Kubernetes: one gateway, one PostgreSQL with a login per service, the RabbitMQ topology present before the first event, and no secret in a file. Some details were open:
+  - how Docker checks a distroless Go image that has no shell or curl;
+  - how the RabbitMQ topology is created without putting a password in the definitions file;
+  - which MongoDB login catalog-svc uses;
+  - where the files that Phase 2 will reuse live.
+- **Options:**
+  - Go health: no Docker healthcheck; the `distroless :debug` variant (has busybox); a `healthcheck` subcommand in the binary.
+  - Topology: `load_definitions` at boot; definitions with a user and a password hash; a one-shot import through the management API.
+  - Mongo login: the root user; a dedicated login.
+- **Decision:**
+  - Go: `user-svc healthcheck` / `booking-svc healthcheck` makes a GET to `127.0.0.1:$PORT/readyz` (2 s timeout) and exits 0 or 1 (`healthcheck.go`, unit-tested). It is the image's `HEALTHCHECK`. The distroless base is pinned by digest because its `:nonroot` tag moves.
+  - RabbitMQ: `deploy/platform/rabbitmq/definitions.json` (no users) is imported by `import-definitions.sh`, a POST to `/api/definitions` from a one-shot container, after the broker is healthy. booking-svc and notification-svc wait for it to complete. The login comes from `RABBITMQ_DEFAULT_USER`/`PASS` (env, `.env` locally, a Secret later). The broker runs as the image's `rabbitmq` user.
+  - MongoDB: login `catalog_svc` with `readWrite` on `catalog`, created by `deploy/platform/mongo/init-catalog-user.js`; root is used by the init only.
+  - PostgreSQL: `deploy/platform/postgres/init-databases.sh` creates the three databases owned by their logins, revokes `CONNECT` from `PUBLIC`, and gives `etl_reader` `SELECT` through default privileges.
+  - Gateway: a Traefik container (`traefik:v3.8.0`, to match k3s's bundled version in Phase 2) with file-provider routes in `deploy/compose/traefik-routes.yml` mirroring the HTTPRoutes (ADR-034). Only `127.0.0.1:8000` (gateway), `8025` (Mailpit UI) and `15672` (RabbitMQ UI) are published.
+  - Secrets: passwords only in the git-ignored `.env` (`.env.example` committed), JWT keys in git-ignored `keys/` as compose secrets (read-only, private key only in user-svc); `scripts/new-local-secrets.ps1` creates both.
+  - Our containers: `read_only`, `no-new-privileges`, `cap_drop: ALL`; tmpfs only where needed (frontend `/tmp`). The catalog seed is a one-shot container of the catalog-svc image; the data-generator is under compose profile `tools`.
+- **Why:**
+  - The subcommand is 30 lines of standard library, keeps the runtime image free of a shell, and gives Docker a real readiness signal, so `depends_on: service_healthy` works.
+  - `load_definitions` was tried first: RabbitMQ 4.4 then logs "Will not seed default virtual host and user: have definitions to load", so no login existed. A password hash in the file would be a secret in Git. The API import keeps the file secret-free and is idempotent.
+  - A dedicated Mongo login enforces "data owned per service" as ADR-005 does for PostgreSQL.
+  - Files under `deploy/platform/` are reused unchanged by the Phase 2 StatefulSets (ConfigMaps, a Job or init container for the import).
+- **Consequences:**
+  - The topology exists only once the import has run; in Kubernetes the import must also run before booking-svc (Job + readiness ordering or an init container).
+  - Init scripts run only on an empty volume: changing a password in `.env` later needs `docker compose down -v` locally (data lost) or an `ALTER ROLE` by hand.
+  - Running the healthcheck as root through `docker exec` created `.erlang.cookie` as root on a fresh volume and crashed the broker once, hence `user: rabbitmq`.
+  - On Linux hosts the private key file (mode 600) must be made readable for uid 65532 (`chmod 644`, local dev key only).

@@ -1,0 +1,21 @@
+# ADR-040 notification-svc: quorum queue with delivery limit, reject-based retry, in-memory dedupe
+
+- **Problem:** ADR-004 asks for manual acks, a DLQ on repeated failure and idempotency by `eventId`. Three details were open: how to count failed attempts, how to retry, and where to remember handled ids, with no database for notification-svc (§2.1, stateless).
+- **Options:**
+  - Counting: a classic queue plus a retry counter in a message header (re-publish on each failure); a quorum queue with `x-delivery-limit`.
+  - Retry answer: `basic.nack` with requeue; `basic.reject` with requeue.
+  - Dedupe store: Redis or a table; an in-memory set.
+- **Decision:**
+  - `notification.booking-confirmed` is a **quorum** queue with `x-dead-letter-exchange: matinee.dlx` and `x-delivery-limit: 5`; DLX `matinee.dlx` (durable topic) → `notification.booking-confirmed.dlq`. notification-svc declares all of it at every (re)connect.
+  - Invalid message → `basic.reject` without requeue (DLQ at once). Send failure → wait 2 s, `basic.reject` **with requeue**; after 6 attempts RabbitMQ dead-letters it (reason `delivery_limit`).
+  - Dedupe: the last 10 000 handled `eventId`s in memory, added only after a successful send.
+- **Why:**
+  - RabbitMQ counts deliveries itself, so no re-publish code and no header bookkeeping. Quorum queues are RabbitMQ's recommended durable queue type.
+  - Since RabbitMQ 4.3, `basic.nack` with requeue no longer counts towards the delivery limit (only `basic.reject`, `modified` with `delivery-failed` and connection loss do). With `nack` a message that can never be sent would loop forever; the integration test caught this and now proves 6 attempts.
+  - A restart is rare, and a lost dedupe set means at most one extra email, which at-least-once delivery (ADR-038) already allows. No new data store for the worker.
+- **Consequences:**
+  - A hand-made classic queue with the same name makes the declaration fail (`PRECONDITION_FAILED`) until it is deleted. The booking-svc README no longer recommends binding by hand.
+  - Messages in the DLQ stay there until someone moves or re-publishes them; the "DLQ not empty" alert (§5) covers this.
+  - The queue only exists after notification-svc first connects; events published before that are dropped by the exchange. Fixed in Phase 2 by a RabbitMQ definitions file loaded at broker start.
+  - **Amended by ADR-043:** fixed earlier, with the compose stack. The definitions file is imported through the management API by a one-shot step before booking-svc starts, not with `load_definitions`.
+  - A quorum queue uses a bit more memory and disk than a classic one; negligible at a few messages a minute.

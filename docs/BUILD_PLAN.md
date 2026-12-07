@@ -15,11 +15,11 @@ Rule of order: each layer depends on the one before it — app → containers �
 | **Fri 11 Dec** | **Checkpoint 2 — Platform live** | DEV (Vagrant VM) and PROD (AWS) built from code; every service on Kubernetes; tags and names per rules |
 | Wed 16 Dec | No work (Victory Day) | Server stopped |
 | **Fri 18 Dec** | **Checkpoint 3 — Safe changes, visible health** | Change reaches PROD automatically: tested, scanned, same build, with approval; bad release rolled back without downtime; health of every service; alert fires; measured SLO |
-| **Thu 24 Dec** | **Checkpoint 4 — Ready for handover** | Backup + restore proven; failures rehearsed; RTO/RPO stated; secured; daily data flow + report; cost known; Operations Runbook, Recovery Plan and Test Report, Cost Report, final Technical Specification, all decision records |
+| **Thu 24 Dec, 17:00** | **Checkpoint 4 — Ready for handover + final freeze** | Backup + restore proven; failures rehearsed; RTO/RPO stated; secured; daily data flow + report; cost known; Operations Runbook, Recovery Plan and Test Report, Cost Report, final Technical Specification, all decision records; tag `v1.0.0`; release declaration + ≤ 8 slides on Redmine. No changes afterwards |
 | Fri 25 Dec | No work (Christmas) | Server stopped |
-| Mon 28 Dec | Feature freeze | Fixes, documents, clean-up only |
-| Tue 29 Dec | Final freeze | Tag `v1.0.0`; release declaration + ≤ 8 slides on Redmine |
-| Wed 30 Dec | Final presentation | Live demo, Q&A, live destroy, clean-up proof, reflection, close tickets |
+| Mon 28 or Tue 29 Dec | Final presentation (order shared after CP4) | Platform restarted before the slot; live demo, Q&A, live destroy; clean-up proof, reflection, close tickets the same day |
+
+Schedule changed on 4 Dec (19 working days; the old 28 Dec feature freeze, 29 Dec final freeze and 30 Dec presentation are gone). Day-by-day tickets: `docs/redmine-plan.md` v1.1.
 
 ---
 
@@ -51,10 +51,11 @@ Service build order (each depends on the contracts of the previous ones):
 
 Also in Phase 1:
 - [x] Dockerfiles per service (multi-stage, non-root, pinned tags) — committed after the first app-code commit (#659576)
-- [x] BRD, WBS, Project Plan, Technical Specification v1 in `deliverables/` (drafts for Checkpoint 1)
-- [ ] Redmine plan: Epic per week → Stories → Tasks ≤ 8 h, with dates and estimates — written in `deliverables/REDMINE_PLAN.md`; tickets still to be created in Redmine
+- [x] BRD, WBS, Project Plan, Technical Specification v1 (drafts for Checkpoint 1; now `docs/01-brd.md` … `docs/04-technical-specification.md`)
+- [ ] Redmine plan: Epic per week → Stories → Tasks ≤ 8 h, with dates and estimates — written in `docs/redmine-plan.md` (v1.1, re-planned 7 Dec to the 24 Dec freeze); W2–W5 tickets still to be created in Redmine (#659867, carried over to 7 Dec)
 - [ ] Spike: real bookings made by `tools/data-generator` against the local app → CSV exported from the local Postgres (`etl_reader`) → Databricks volume → trivial job run (proves the data path; the S3 step is added in Phase 2 with the data-raw bucket)
 - [ ] Evidence page in Redmine before the checkpoint
+- [x] Documents moved to the guideline names (`docs/01-brd.md` … `docs/04-technical-specification.md`, `docs/diagrams/`, `docs/redmine-plan.md`, `docs/adr/0001-*.md`), links updated (#661220, brought forward from 14 Dec)
 
 ## Phase 2 — Platform live (Mon 7 – Fri 11 Dec) → Checkpoint 2
 
@@ -63,7 +64,7 @@ Also in Phase 1:
 - [ ] Data store StatefulSets (Postgres with init for databases/logins — each login owns its database so its service can create its tables, ADR-035; MongoDB, Redis, RabbitMQ) in `deploy/platform`
 - [ ] `matinee-gateway` Gateway + DEV admin HTTPRoutes in `deploy/platform/gateway`
 - [ ] Kustomize base + overlays for every service (incl. HTTPRoute for exposed services); services running in DEV
-- [ ] Terraform `state-bootstrap` (state bucket + data-raw bucket, moved from W1; then `aws s3 cp` of the W1 CSV completes the data path) + `prod`: VPC, subnet, IGW, routes, S3 endpoint, SG, IAM roles with the boundary (+ `sts:AssumeRole` check, ADR-031), EC2 with user-data, EBS, ECR repos, S3 buckets, SSM parameters, SNS, EventBridge Scheduler start/stop
+- [ ] Terraform `state-bootstrap` (state bucket + data-raw bucket, moved from W1; then `aws s3 cp` of the W1 CSV completes the data path) + `prod`: VPC, subnet, IGW, routes, S3 endpoint, SG, IAM roles with the boundary (+ `sts:AssumeRole` check, ADR-031), EC2 with user-data, EBS, ECR repos, SSM parameters (SNS topic and start/stop schedule move to Phase 3, backup bucket to Phase 4; server stopped by hand until then)
 - [ ] Argo CD (trimmed) installed in DEV and PROD; app-of-apps roots in `deploy/argocd/{dev,prod}`
 - [ ] Secrets: External Secrets + SSM in PROD; Sealed Secrets in DEV
 - [ ] Jenkins on the DEV VM (Compose + JCasC); builds all images and pushes to ECR
@@ -77,25 +78,27 @@ Also in Phase 1:
 - [ ] Argo Rollouts canary with Prometheus analysis, traffic split by HTTPRoute weights (Gateway API plugin, pinned); Argo CD `ignoreDifferences` on route weights; automatic rollback demonstrated with a deliberately bad release
 - [ ] kube-prometheus-stack (trimmed, no Grafana) in both clusters, Alertmanager → SNS (PROD) / Mailpit (DEV); Grafana on the laptop (`deploy/grafana/`, ADR-044) with dashboards per service, PROD datasource through an SSM port forward
 - [ ] Fluent Bit → CloudWatch Logs (7 days)
-- [ ] SLOs and burn-rate alerts (Sloth); CloudWatch status-check alarm with auto-recover
+- [ ] SNS topic (Terraform) for Alertmanager and CloudWatch alarms
+- [ ] SLOs and burn-rate alerts (Sloth); CloudWatch status-check alarm with auto-recover; EventBridge Scheduler start/stop (Terraform)
 - [ ] `data-export` CronJob + Databricks bundle deployed; **daily runs start** (several days of history needed by Checkpoint 4)
 
-## Phase 4 — Ready for handover (Mon 21 – Thu 24 Dec) → Checkpoint 4
+## Phase 4 — Ready for handover and final freeze (Mon 21 – Thu 24 Dec, 17:00) → Checkpoint 4
 
-- [ ] Backup CronJobs (pg_dump, mongodump → S3), EBS snapshot schedule + prune Lambda
+- [ ] Backup bucket (Terraform, 14-day lifecycle); backup CronJobs (pg_dump, mongodump → S3), EBS snapshot schedule + prune Lambda
 - [ ] Restore drill (single database) and full rebuild drill; RTO/RPO measured
 - [ ] Failure tests: pod kill, Postgres kill, notification down (queue holds), RabbitMQ kill, instance reboot, bad release
 - [ ] Security hardening: default-deny NetworkPolicies, PSS `restricted`, IAM review, Trivy report, no secrets in repo history
 - [ ] Data proofs: failed check → email; same-day re-run → no duplicates; backfill; rebuild silver/gold from raw
 - [ ] Cost report from Cost Explorer (current + monthly)
 - [ ] Operations Runbook, Recovery Plan and Test Report, Cost Report, final Technical Specification, decision records complete
+- [ ] Re-check every must-have in PROD (fixes only, no features)
+- [ ] Final freeze by 17:00: tag `v1.0.0`; release declaration (versions in PROD, measured results, cost, known issues); ≤ 8 slides on Redmine
+- [ ] Server stopped before 25 Dec
 
-## Phase 5 — Freeze and handover (Mon 28 – Wed 30 Dec)
+## Phase 5 — Presentation and handover (Mon 28 or Tue 29 Dec)
 
-- [ ] Feature freeze: fixes and documents only
-- [ ] Final freeze: tag `v1.0.0`; release declaration (versions in PROD, measured results, cost, known issues); slides
 - [ ] Presentation: problem, what/why, results; live app, change to PROD, health + alert, one recovery; start destroy live
-- [ ] After: proof nothing billable remains; reflection; close tickets; time logs complete
+- [ ] Same day: proof nothing billable remains; reflection; close tickets; time logs complete
 
 ---
 
@@ -152,3 +155,8 @@ Also in Phase 1:
 | 2026-12-04 | Terraform postponed to W2: the engineer learns it first so every line can be explained. The state and data-raw buckets move to Epic 2 › Story 2 › Task 1 (now 4 h); the draft `infra/terraform` was deleted unapplied. Redmine plan Epic 1 › Story 4: Task 2 is now "Generate real booking data with the app and export it to CSV", Task 3 "Create the Databricks account and load the CSV into a volume and a table" (no S3 step until W2). No AWS resource created | Run the app, generate bookings, export the CSV; Databricks account, volume and job |
 | 2026-12-04 | Architecture diagram v1, round 3: DEV VM (left) and PROD on AWS (right) drawn with the same service block (Traefik → frontend, user, catalog, booking; booking → catalog, payment; booking → RabbitMQ → notification; payment shows Python + FastAPI); a DEV user (matinee.local) and PROD customers (HTTPS → IGW); data path export → S3 raw + Databricks volume → job → dashboard. Decision ADR-044: Grafana moves to the laptop (WSL, Docker), Prometheus + Alertmanager stay in each cluster (canary analysis and alerts need them); PROD monitoring budget 700 → ~550 MiB. ARCHITECTURE.md, TECH_SPEC_v1, Redmine plan (W3 monitoring task), PROJECT_PLAN risk row updated | Engineer exports `architecture-v1.drawio.svg`; push #659866 |
 | 2026-12-04 | Diagram exported by the engineer as `deliverables/architecture-v1.png` (embedded in TECH_SPEC_v1 §1); `architecture-v1.drawio` kept as the editable source instead of an SVG. Commit message rule changed to `refs #<ticket> <summary>` (reference first, no `<type>(<scope>):`), ADR-045; CLAUDE.md, ARCHITECTURE.md §4/§12, WORKFLOW.md, PROJECT_PLAN updated | Push #659866 |
+| 2026-12-07 | Re-plan to the schedule change of 4 Dec (CP4 + final freeze Thu 24 Dec 17:00, presentation Mon 28 / Tue 29 Dec, 19 working days) after the Checkpoint 1 review. `REDMINE_PLAN.md` v1.1: W1 ids added, open W1 tickets (#659862, #659867, #659870, #659871) carried over to 7–8 Dec, old W5 Story 1 → W4 Story 5 (re-check, tag `v1.0.0`, release declaration by 24 Dec 17:00), W5 = presentation day only (present + live destroy, clean-up proof), no ticket for the slides or for the restart/rehearsal (engineer's choice), SNS → W3 alerts, start/stop schedule → W3 watchdog task, backup bucket → W4 backups, new W3 Story 5 (move documents to guideline names, 14 Dec). `WBS.md` v1.1 now mirrors Redmine (Epic → Story → Task, estimate per task, 55 tasks, 113.08 h; W1 estimates read from Redmine; every working day planned at 8 h of task estimates, Argo CD split into DEV and PROD tasks). `PROJECT_PLAN.md` v1.1 (milestones, Gantt, capacity, risks), BRD dates, ARCHITECTURE.md and CLAUDE.md dates. No code, no new decision | Engineer creates the W2–W5 tickets and the CP1 evidence page; fresh-clone walkthrough; Databricks job; k3s install script |
+| 2026-12-07 | Epic 2 created in Redmine through the REST API (script kept outside the repo, dry run first): Epic #661142, Stories #661143, #661147, #661151, Tasks #661144–#661146, #661148–#661150, #661152–#661156; estimates on Tasks only (38 h), parents total from children; read back and checked. Ids written into `REDMINE_PLAN.md` and `WBS.md` | Epics 3–5 the same way; update the W1 carry-over tickets |
+| 2026-12-07 | Epics 3–5 created in Redmine through the REST API after a dry run: W3 #661166 (#661167–#661183), W4 #661184 (#661185–#661202), W5 #661203 (#661204, #661206, #661207); 41 tickets, Task estimates 32 h + 32 h + 3 h, parents total from children; read back and checked (assignee, estimates only on Tasks, epic totals). All 78 plan headings and WBS rows now carry their Redmine id | Fix W1 in Redmine: clear the own estimates on Stories #659863 and #659868; new dates and descriptions on #659862, #659867, #659870, #659871; CP1 evidence page |
+| 2026-12-07 | W1 tickets aligned in Redmine through the API (dry run first): own estimates removed from Stories #659863 and #659868 (Epic W1 now 8.08 h, the WBS figure); #659862, #659867, #659870, #659871 stay in W1 with due date 7 Dec, the plan descriptions and a re-plan note (#659862 renamed "…from a fresh clone…"); start dates, status, spent time and custom fields untouched. Plan dates of #659862 and #659867 set to 04 → 07 Dec to match Redmine | Carry-over work: fresh-clone walkthrough, data test, CP1 evidence page; then #661144 k3s script |
+| 2026-12-07 | Documents moved to the Documentation Guideline names with `git mv` (history kept): `deliverables/` → `docs/01-brd.md`, `02-wbs.md`, `03-project-plan.md`, `04-technical-specification.md`, `redmine-plan.md`, `docs/diagrams/`; `docs/DECISIONS.md` split into `docs/adr/0001-…0045-….md` with `docs/adr/README.md` as index (bodies unchanged, checked by script). All links updated and checked. Redmine: new Task #661220 under W1 Story #659863 (7 Dec, 1 h); DEV VM #661145 3 → 2 h, monitoring #661173 3 → 4 h, so 7 and 14 Dec stay at 8 h. Old #661183 / Story #661182 could not be deleted (trainee role has no delete permission) | Ask a Redmine admin to delete #661183 and #661182; carry-over work; #661144 k3s script |

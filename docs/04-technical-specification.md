@@ -1,6 +1,6 @@
 # Matinee — Technical Specification v1
 
-Version 1.0, Checkpoint 1 (Fri 4 Dec 2026). This is the **initial target design** of the DEV and PROD platforms. It will change as the work shows what works; the final version is delivered at Checkpoint 4. Full details (API contracts, data model, env vars) are in [ARCHITECTURE.md](../docs/ARCHITECTURE.md); the reasons for each choice are in [DECISIONS.md](../docs/DECISIONS.md) (ADR numbers below).
+Version 1.0, Checkpoint 1 (Fri 4 Dec 2026). This is the **initial target design** of the DEV and PROD platforms. It will change as the work shows what works; the final version is delivered at Checkpoint 4. Full details (API contracts, data model, env vars) are in [ARCHITECTURE.md](ARCHITECTURE.md); the reasons for each choice are in [the decision records](adr/README.md) (ADR numbers below).
 
 Trainee ID `30246` → every AWS name starts with `trainee-30246-matinee-`. AWS region: `us-east-1` (ADR-032).
 
@@ -8,9 +8,9 @@ Trainee ID `30246` → every AWS name starts with `trainee-30246-matinee-`. AWS 
 
 ## 1. Overview
 
-![Matinee platform architecture v1](architecture-v1.png)
+![Matinee platform architecture v1](diagrams/architecture-v1.png)
 
-*Architecture diagram v1. The editable source is `architecture-v1.drawio` (open it at app.diagrams.net). The text diagram below is the same overview in short.*
+*Architecture diagram v1. The editable source is `diagrams/architecture-v1.drawio` (open it at app.diagrams.net). The text diagram below is the same overview in short.*
 
 ```mermaid
 flowchart LR
