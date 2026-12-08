@@ -1,0 +1,20 @@
+# Headless: rabbitmq.data.svc.cluster.local points straight at the Ready pod.
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq
+  labels:
+    app.kubernetes.io/name: rabbitmq
+    app.kubernetes.io/part-of: matinee
+    app.kubernetes.io/component: queue
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: rabbitmq
+  ports:
+    - name: amqp
+      port: 5672
+      targetPort: amqp
+    - name: management # HTTP API (definitions import) and the UI
+      port: 15672
+      targetPort: management

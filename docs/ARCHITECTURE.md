@@ -146,7 +146,7 @@ Mock rule: every card is approved except test card `4000000000000002` (declined)
 | `payments` | `payment_svc` | `payments(id uuid pk, idempotency_key UNIQUE, booking_id, user_id, amount_cents, currency, card_last4, status, created_at)`                                                                                                                 |
 
 - Extra login `etl_reader`: read-only on `bookings` (used by the data export).
-- Databases and logins are created once, on an empty data directory, by `deploy/platform/postgres/init-databases.sh` (passwords from env). Each login owns its database; `CONNECT` is revoked from `PUBLIC`; `etl_reader` gets `SELECT` through default privileges on the tables booking_svc creates later.
+- Databases and logins are created once, on an empty data directory, by `deploy/platform/postgres/init-databases.sh` (passwords from env; the same file in compose and in the Kubernetes StatefulSet). Each login owns its database; `CONNECT` is revoked from `PUBLIC`; `etl_reader` gets `SELECT` through default privileges on the tables booking_svc creates later.
 - Money is stored as integer minor units (`amount_cents`), currency `BDT`.
 - `bookings.updated_at` is maintained on every status change (incremental export key).
 - `movie_title` and `show_starts_at` are copied into the booking at creation (reports never need a cross-service join).
@@ -305,7 +305,7 @@ Listener ports 8000/8443 are Traefik's entrypoint ports inside the pod; ServiceL
 | Namespace       | Contents                                                                                                                 |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `matinee`       | frontend, user-svc, catalog-svc, booking-svc, payment-svc, notification-svc, data-generator CronJob, data-export CronJob |
-| `data`          | PostgreSQL, MongoDB, Redis, RabbitMQ (own StatefulSets, official images), backup CronJobs                                |
+| `data`          | PostgreSQL, MongoDB, Redis, RabbitMQ (own StatefulSets, official images, ADR-013/047), RabbitMQ definitions import Job, backup CronJobs |
 | `monitoring`    | Prometheus, Alertmanager, node-exporter, kube-state-metrics, Fluent Bit (PROD). Grafana is not in the cluster (ADR-044)  |
 | `argocd`        | Argo CD (no Dex, no notifications controller, no ApplicationSet controller)                                              |
 | `argo-rollouts` | Argo Rollouts controller                                                                                                 |
@@ -315,6 +315,17 @@ Listener ports 8000/8443 are Traefik's entrypoint ports inside the pod; ServiceL
 Workload rules: every container has CPU/memory requests and limits, liveness + readiness probes, `runAsNonRoot`, read-only root FS, dropped capabilities; namespace Pod Security Standard `restricted` for `matinee`. booking-svc and catalog-svc run 2 replicas with a PodDisruptionBudget and an HPA (CPU). Business services deploy as Argo Rollouts `Rollout` objects with a stable and a canary `Service` each (`<service>` and `<service>-canary`).
 
 Labels: `app.kubernetes.io/name`, `app.kubernetes.io/part-of: matinee`, `app.kubernetes.io/component` (`frontend` / `api` / `worker` / `database` / `queue` / `cache` / `job`), `app.kubernetes.io/version` (image tag).
+
+Data stores (ADR-047, details in `deploy/platform/README.md`): applied with `kubectl apply -k deploy/platform/data` (Argo CD later). One StatefulSet (1 replica) and one headless Service each, so clients use `<store>.data.svc.cluster.local`. Volumes on k3s `local-path`; Secrets keep the `.env` key names.
+
+| Store | Address | Volume | Memory req / limit | Secret (keys) |
+|---|---|---|---|---|
+| PostgreSQL `postgres:18.7-alpine3.24` | `postgres.data.svc.cluster.local:5432` | 2Gi | 128 / 256 MiB | `postgres-passwords` (`POSTGRES_PASSWORD`, `USER_SVC_DB_PASSWORD`, `BOOKING_SVC_DB_PASSWORD`, `PAYMENT_SVC_DB_PASSWORD`, `ETL_READER_DB_PASSWORD`) |
+| MongoDB `mongo:8.0.38-noble` | `mongo.data.svc.cluster.local:27017` | 1Gi | 256 / 384 MiB | `mongo-passwords` (`MONGO_ROOT_PASSWORD`, `CATALOG_SVC_DB_PASSWORD`) |
+| Redis `redis:8.12.0-alpine3.23` | `redis.data.svc.cluster.local:6379` | none (ADR-007) | 32 / 64 MiB | `redis-password` (`REDIS_PASSWORD`) |
+| RabbitMQ `rabbitmq:4.4.1-management-alpine` | `rabbitmq.data.svc.cluster.local:5672` (AMQP), `:15672` (API/UI) | 1Gi | 128 / 256 MiB | `rabbitmq-password` (`RABBITMQ_PASSWORD`; login `matinee`) |
+
+Until Sealed Secrets (#661154) the DEV Secrets are created with `kubectl` from the git-ignored `.env`. The Job `rabbitmq-import-definitions` imports `definitions.json` once the broker answers (ADR-043); ordering it before booking-svc comes with Argo CD sync waves.
 
 ### 3.2 PROD on AWS
 
@@ -541,11 +552,13 @@ matinee/
 │   └── databricks/            Asset Bundle
 ├── deploy/
 │   ├── apps/<service>/{base,overlays/{dev,prod}}/   base: Rollout, Services, HTTPRoute, …
-│   ├── platform/              gateway, data stores, monitoring values, secrets, rollouts, network policies
+│   ├── platform/              gateway, data stores, monitoring values, secrets, rollouts, network policies (README.md)
+│   │   ├── data/              namespace `data` + kustomization pulling in the four stores (ADR-047)
+│   │   ├── postgres/          StatefulSet, Service; init-databases.sh (databases + logins; compose and Kubernetes)
+│   │   ├── mongo/             StatefulSet, Service; init-catalog-user.js (catalog_svc login)
+│   │   ├── redis/             StatefulSet, Service (no volume)
+│   │   └── rabbitmq/          StatefulSet, Service, import Job; rabbitmq.conf, definitions.json, import-definitions.sh
 │   ├── grafana/               laptop Grafana: compose file, datasources (DEV, PROD), dashboards (ADR-044)
-│   │   ├── postgres/          init-databases.sh (databases + logins; compose now, StatefulSet later)
-│   │   ├── mongo/             init-catalog-user.js (catalog_svc login)
-│   │   └── rabbitmq/          rabbitmq.conf, definitions.json, import-definitions.sh (topology)
 │   ├── compose/               traefik-routes.yml (local gateway routes = the HTTPRoutes)
 │   └── argocd/{dev,prod}/     app-of-apps roots
 ├── infra/

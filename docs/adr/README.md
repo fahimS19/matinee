@@ -50,3 +50,4 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 044 | [Grafana on the engineer's laptop; Prometheus and Alertmanager stay in each cluster](0044-grafana-on-the-engineer-s-laptop-prometheus-and-alertmanager.md) | Accepted |
 | 045 | [Commit messages start with the Redmine reference: `refs #<ticket> <summary>`](0045-commit-messages-start-with-the-redmine-reference-refs-ticket.md) | Accepted |
 | 046 | [DEV VM memory 7 GiB instead of 10 GiB](0046-dev-vm-memory-7-gib-instead-of-10-gib.md) | Accepted |
+| 047 | [Data store manifests: a Kustomize folder per store, cheap probes, no fsGroup](0047-data-store-manifests-kustomize-folder-per-store-cheap-probes.md) | Accepted |

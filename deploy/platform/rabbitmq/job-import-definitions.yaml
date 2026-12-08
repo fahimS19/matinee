@@ -1,0 +1,67 @@
+# Imports definitions.json (exchanges, queues, bindings; no users) through the
+# management API once the broker answers (ADR-043). Idempotent: existing
+# objects with the same settings are left alone. The broker keeps the topology
+# on its volume, so a pod restart does not need the Job again.
+# A Job's pod spec cannot be changed: delete the Job before re-applying a
+# changed version. Running it before booking-svc comes with Argo CD sync
+# waves (#661154).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: rabbitmq-import-definitions
+  labels:
+    app.kubernetes.io/name: rabbitmq-import-definitions
+    app.kubernetes.io/part-of: matinee
+    app.kubernetes.io/component: job
+    app.kubernetes.io/version: "4.4.1"
+spec:
+  # The script itself retries for ~30 s; Kubernetes then retries the whole pod
+  # with a growing pause, which covers a broker still booting on a fresh volume.
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rabbitmq-import-definitions
+        app.kubernetes.io/part-of: matinee
+        app.kubernetes.io/component: job
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100 # "rabbitmq" in the image
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: import
+          image: rabbitmq:4.4.1-management-alpine # same image: has busybox wget
+          command: ["sh", "/import-definitions.sh"]
+          env:
+            - name: RABBITMQ_USER
+              value: matinee
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: rabbitmq-password, key: RABBITMQ_PASSWORD }
+            - name: RABBITMQ_API
+              value: rabbitmq.data.svc.cluster.local:15672
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 32Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: config
+              mountPath: /import-definitions.sh
+              subPath: import-definitions.sh
+              readOnly: true
+            - name: config
+              mountPath: /definitions.json
+              subPath: definitions.json
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: rabbitmq-config
