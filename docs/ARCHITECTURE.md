@@ -565,7 +565,7 @@ matinee/
 │   ├── bootstrap/             install-k3s.sh (shared DEV/PROD), Traefik HelmChartConfig
 │   ├── dev-vm/                Vagrantfile
 │   └── terraform/
-│       ├── state-bootstrap/   creates the state bucket
+│       ├── state-bootstrap/   creates the state and data-raw buckets (local state)
 │       └── prod/              network, compute, iam, storage, scheduling, monitoring
 ├── ci/
 │   ├── jenkins/               docker-compose, casc.yaml, plugins

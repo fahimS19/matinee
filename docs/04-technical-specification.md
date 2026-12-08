@@ -114,7 +114,7 @@ flowchart TB
 
 | Item | Design |
 |---|---|
-| Terraform | `state-bootstrap` stack creates the versioned, encrypted state bucket `trainee-30246-matinee-s3-iac-state`; `prod` stack uses it as backend with native S3 locking; provider `default_tags` sets the 5 tags (ADR-029) |
+| Terraform | Terraform 1.16, AWS provider 6.75.0 (pinned exactly). `state-bootstrap` stack (local state) creates the versioned, encrypted, private buckets `trainee-30246-matinee-s3-iac-state` and `trainee-30246-matinee-s3-data-raw` with `prevent_destroy`, so destroying `prod` never touches them; `prod` stack uses it as backend with native S3 locking; provider `default_tags` sets the 5 tags (ADR-029) |
 | Network | One VPC, one public subnet, internet gateway, route table, free S3 gateway endpoint. No NAT gateway, Elastic IP or load balancer (not allowed) (ADR-014) |
 | Security group | Inbound 80 and 443 only; no 22, no 6443 |
 | Admin access | SSM Session Manager (shell) and SSM port forwarding (`kubectl`, Argo CD, Prometheus for the laptop Grafana) (ADR-030) |
