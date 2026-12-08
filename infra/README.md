@@ -6,7 +6,8 @@ Everything that builds the machines and the cluster. Details and reasons: [ARCHI
 |---|---|---|
 | `bootstrap/` | `install-k3s.sh`: installs k3s with Traefik as the Gateway API controller | DEV Vagrant provisioner, PROD EC2 user-data |
 | `dev-vm/` | `Vagrantfile` for the DEV VM; how to reach it from the laptop: [dev-vm/README.md](dev-vm/README.md) | `vagrant up` on the laptop |
-| `terraform/` | `state-bootstrap` and `prod` stacks (W2) | `terraform apply` |
+| `terraform/state-bootstrap/` | state and data-raw S3 buckets, local state: [state-bootstrap/README.md](terraform/state-bootstrap/README.md) | `terraform apply`, once |
+| `terraform/prod/` | network, compute, IAM, storage (W2) | `terraform apply` |
 
 ## install-k3s.sh
 
