@@ -149,7 +149,7 @@ IAM roles (all with the 5 tags and boundary `BJIT-ACADEMY-YSD6-DEVOPS-CLOUD-TRAI
 - **Gateway (ADR-034):** Traefik bundled with k3s is the controller; routing is written with the Kubernetes Gateway API. One `Gateway` `matinee-gateway`; one `HTTPRoute` per public service (`/`, `/api/users`, `/api/catalog`, `/api/booking`). PROD adds an HTTPS listener with a self-signed certificate made at bootstrap and redirects HTTP → HTTPS (ADR-027).
 - **Workloads:** requests and limits, liveness and readiness probes, non-root, read-only root FS, capabilities dropped, Pod Security Standard `restricted` for `matinee`. booking-svc and catalog-svc run 2 replicas with a PodDisruptionBudget and an HPA.
 - **Manifests:** Kustomize `base` + `overlays/{dev,prod}` for own apps; Helm charts with values in the repo for third-party tools (ADR-018).
-- **Data stores** reuse the init files already in `deploy/platform/` (database logins, Mongo login, RabbitMQ topology import).
+- **Data stores** (ADR-013, ADR-047) reuse the init files already in `deploy/platform/` (database logins, Mongo login, RabbitMQ topology import) as ConfigMaps. Each store is one StatefulSet with one headless Service (`<store>.data.svc.cluster.local`), a volume on k3s local-path (PostgreSQL 2 GiB, MongoDB and RabbitMQ 1 GiB; Redis none), memory limits from §14, non-root with a read-only root filesystem, and light probes (`pg_isready`, TCP, `redis-cli`) with a 5-minute startup allowance so a first-start init is never interrupted. The RabbitMQ topology is imported by a Job. Proven in DEV on 8 Dec: Ready from empty in 142 s; data in PostgreSQL, MongoDB and the RabbitMQ queue survives deleting the pods.
 
 ## 7. Delivery: code to PROD
 
@@ -260,7 +260,7 @@ flowchart LR
 | Prometheus + Alertmanager + exporters + Fluent Bit | ~550 MiB |
 | **Total** | **~3.15 GiB** (measured in W2; Grafana runs on the laptop, ADR-044) |
 
-Local measurement so far: the whole app with its data stores uses ~530 MiB.
+Local measurement so far: the whole app with its data stores uses ~530 MiB. In DEV k3s (8 Dec) the four data stores use ~220–250 MiB together (PostgreSQL 24, MongoDB 103, RabbitMQ 87–122, Redis 3–7 MiB).
 
 ## 15. Versions pinned so far
 

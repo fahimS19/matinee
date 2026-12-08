@@ -1,0 +1,18 @@
+# Headless: the DNS name postgres.data.svc.cluster.local points straight at the
+# pod (only while it is Ready). It is also the StatefulSet's governing Service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: matinee
+    app.kubernetes.io/component: database
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres

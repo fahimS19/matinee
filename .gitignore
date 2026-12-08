@@ -8,6 +8,10 @@
 *.p12
 keys/
 .claude/settings.local.json
+# Plain Secret manifests before kubeseal (only sealed ones are committed, #661154)
+*.unsealed.yaml
+# Redmine proof screenshots (<ticket>-<n>-<what>.png) go to Redmine, never Git
+[0-9][0-9][0-9][0-9][0-9][0-9]-*.png
 
 # --- Go ---
 *.exe
@@ -45,10 +49,18 @@ htmlcov/
 *.tfvars
 !*.tfvars.example
 *.tfplan
+tfplan
 crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
 
 # --- Vagrant, Kubernetes access, Databricks CLI ---
 .vagrant/
+*.box
 kubeconfig
 *.kubeconfig
 .databricks/

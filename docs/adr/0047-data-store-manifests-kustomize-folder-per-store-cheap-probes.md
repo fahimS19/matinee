@@ -1,0 +1,35 @@
+# ADR-047 Data store manifests: a Kustomize folder per store, cheap probes, no fsGroup
+
+- **Problem:** ADR-013 says own StatefulSets with official images, and ADR-043 says to reuse the compose init files. Several details were still open:
+  - where the manifests live, given that Kustomize reads files only from inside a kustomization's folder;
+  - how clients find the stores;
+  - how the pods are probed within their small memory limits (ARCHITECTURE.md §9);
+  - how volume permissions work for non-root containers;
+  - where the passwords come from before Sealed Secrets exists (#661154).
+- **Options:**
+  - Layout: one `data/` folder with copies of the init files; one folder per store next to the existing files.
+  - Services: a ClusterIP Service + a headless one each; one headless Service each.
+  - Probes: the images' CLIs (`mongosh`, `rabbitmq-diagnostics`); TCP connects and light CLIs (`pg_isready`, `redis-cli`).
+  - Volume permissions: `fsGroup` (the kubelet changes the group of every file); none, relying on local-path folders being mode 0777.
+  - DEV passwords: a Secret manifest in Git; a script; `kubectl create secret` commands reading the git-ignored `.env`.
+- **Decision:**
+  - `deploy/platform/{postgres,mongo,redis,rabbitmq}/` each has its own `kustomization.yaml` (StatefulSet, headless Service, ConfigMap generated from the existing init files, without a hash suffix). `deploy/platform/data/` holds namespace `data` and pulls in the four folders: `kubectl apply -k deploy/platform/data`.
+  - One headless Service per store (`<store>.data.svc.cluster.local`). It is the StatefulSet's governing Service and the clients' address.
+  - Readiness and liveness: `pg_isready -h 127.0.0.1`, a TCP connect for MongoDB (27017) and RabbitMQ (5672), and `redis-cli ping`. A `startupProbe` gives PostgreSQL, MongoDB and RabbitMQ up to 5 minutes for the first start before liveness counts.
+  - No `fsGroup`; each pod runs as its image's own uid/gid (70, 999, 999/1000, 100/101), non-root, read-only root filesystem, no capabilities, RuntimeDefault seccomp. Namespace `data` warns on Pod Security `restricted` violations (enforce in Phase 4).
+  - The RabbitMQ topology import is a Job (`rabbitmq-import-definitions`, `backoffLimit: 6`).
+  - DEV Secrets (`postgres-passwords`, `mongo-passwords`, `redis-password`, `rabbitmq-password`; keys = the `.env` names) are created with `kubectl create secret … --dry-run=client -o yaml | kubectl apply -f -` from `.env` (deploy/platform/README.md) until #661154 seals the same names and keys.
+- **Why:**
+  - The init files stay in one place, unchanged, for compose and Kubernetes; there are no copies to drift apart.
+  - A single pod needs no load-balanced ClusterIP. Headless DNS answers only while the pod is Ready, so clients never reach a store that is still initialising.
+  - `mongosh` and the RabbitMQ CLI start a Node.js or Erlang VM inside the pod's memory limit on every probe.
+  - The init servers of PostgreSQL and MongoDB listen only on the socket or 127.0.0.1, so the chosen probes keep the pod unready until init has finished.
+  - A liveness restart during the first start would leave a non-empty volume, so the init would never run again (seen: mongo and rabbitmq failed liveness checks on the first start with a fixed 60–90 s delay).
+  - `fsGroup` made RabbitMQ crash on its first restart: the kubelet made `.erlang.cookie` group-readable, and Erlang refuses a cookie that is not owner-only. local-path creates the volume folders with mode 0777, so no group change is needed.
+  - kubectl commands keep every password out of Git and out of files without adding a script.
+- **Consequences:**
+  - ConfigMap changes do not restart pods (no hash suffix). A changed `rabbitmq.conf` needs `kubectl -n data rollout restart statefulset rabbitmq`, and a changed Job needs `kubectl delete job` first. The init files still run only on an empty volume.
+  - Nothing orders the import Job before booking-svc yet; Argo CD sync waves do that (#661154). On an empty broker the Job usually fails once or twice (`bad address` until the broker is Ready) and Kubernetes retries it.
+  - Redis has no volume: deleting `redis-0` frees all seat holds (ADR-007).
+  - Without `fsGroup`, storage other than local-path (with root-owned 0755 folders) would need an init step to fix ownership.
+  - Measured in DEV on 8 Dec: Ready from empty in 142 s (images cached); memory postgres 24, mongo 103, rabbitmq 87–122, redis 3–7 MiB (limits 256/384/256/64).

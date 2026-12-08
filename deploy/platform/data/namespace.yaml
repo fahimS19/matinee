@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: data
+  labels:
+    app.kubernetes.io/part-of: matinee
+    # Warn (not yet refuse) on anything the "restricted" Pod Security Standard
+    # forbids; enforcement for all namespaces comes with the Phase 4 hardening.
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/warn-version: latest
