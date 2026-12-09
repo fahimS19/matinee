@@ -1,0 +1,36 @@
+# ADR-050 PROD server: pinned AMI, first-boot user-data, encrypted volumes
+
+- **Problem:** #661149 has to settle how Terraform builds the server so that:
+  - a routine `apply` never replaces it or stops it;
+  - the data survives a rebuild;
+  - the create call passes the academy policy (ADR-048).
+- **Options:**
+  - AMI: a "most recent Ubuntu 24.04" lookup; a pinned AMI ID.
+  - Getting `install-k3s.sh` onto the server: download it from GitHub in user-data; embed it in user-data.
+  - Changes to user-data: let Terraform apply them, which stops and starts the server; ignore them and rebuild on purpose.
+  - Volume encryption: none; the AWS-managed `aws/ebs` key; a key of our own (no KMS rights).
+  - Root volume tags in the create call: `root_block_device.tags`, which the provider adds only after creation; `volume_tags`, sent in RunInstances.
+- **Decision:**
+  - Pinned AMI `ami-0f3cf53976cd62294` (Canonical `ubuntu-noble-24.04-amd64-server-20261205`), changed on purpose only.
+  - user-data (`user-data.sh.tftpl`) embeds `install-k3s.sh` (base64), then:
+    - waits for the data volume (found by its volume ID);
+    - formats it only if it is empty;
+    - mounts it at `/mnt/data` (fstab, `nofail`);
+    - adds a 2 GiB swap file;
+    - runs `install-k3s.sh` with `MATINEE_ENV=prod`, the private IP and `STORAGE_PATH=/mnt/data/local-path`.
+  - `ignore_changes = [user_data, volume_tags]`. A new bootstrap version reaches PROD with `terraform apply -replace=aws_instance.app`.
+  - Both volumes are gp3, `encrypted = true`, with the AWS-managed `aws/ebs` key.
+  - The data volume is a separate `aws_ebs_volume` with `aws_volume_attachment`, and `stop_instance_before_detaching` is set.
+  - `volume_tags` carries the 5 tags, with Name `-ebs-root-01`.
+- **Why:**
+  - A lookup would plan a replacement whenever Canonical publishes a new image.
+  - Embedding needs no outbound access to GitHub and has no version drift. The rendered user-data is about 12.6 KB, under the 16 KB limit.
+  - user-data runs only on the first boot, so applying a change would only stop and start the server.
+  - Encryption at rest costs nothing with the AWS-managed key. The account has encryption by default off, so it is written out.
+  - The policy checks the volume's Owner tag inside RunInstances.
+  - A separate data volume survives `-replace` of the server, and user-data never re-formats it.
+- **Consequences:**
+  - Changing the AMI or the bootstrap means a deliberate rebuild. The data volume is kept, and the k3s state on the root volume is rebuilt.
+  - The provider would also write `volume_tags` onto the attached data volume, so they are ignored after creation. A root-volume tag change needs the console or the CLI.
+  - Not yet tested: EventBridge Scheduler's role (with the boundary, no KMS actions) starting an instance with `aws/ebs`-encrypted volumes. It should work, because the AWS-managed key's policy allows use through EC2 by every principal in the account. Checked when the schedules are added (Phase 3). The fallback is to start and stop by hand.
+  - `destroy` of `prod` deletes the data volume too. The backups (ADR-023, ADR-049) are the safety net.

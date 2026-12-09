@@ -1,0 +1,61 @@
+#!/bin/bash
+# User-data of the Matinee PROD server, rendered by Terraform (compute.tf).
+# cloud-init runs it once, on the first boot. Later starts need nothing from it:
+# fstab mounts the data volume and swap, systemd starts k3s.
+# Output: /var/log/cloud-init-output.log
+set -euo pipefail
+
+log() { echo "[user-data] $*"; }
+
+# --- 1. Data volume at /mnt/data ---------------------------------------------
+# Terraform attaches the volume only after the instance is running, so wait for
+# it. On this instance type an EBS volume is an NVMe device whose by-id name
+# holds the volume ID without its dash.
+DATA_DEVICE=/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${data_volume_serial}
+waited=0
+until [ -e "$DATA_DEVICE" ]; do
+  if [ "$waited" -ge 600 ]; then
+    log "ERROR: data volume $DATA_DEVICE did not appear in 600 s"
+    exit 1
+  fi
+  sleep 5
+  waited=$((waited + 5))
+done
+
+# Format only an empty volume: on a rebuilt server the volume keeps its data.
+if ! blkid "$DATA_DEVICE" > /dev/null; then
+  log "formatting the empty data volume"
+  mkfs.ext4 -q -L matinee-data "$DATA_DEVICE"
+fi
+DATA_UUID=$(blkid -s UUID -o value "$DATA_DEVICE")
+mkdir -p /mnt/data
+# nofail: the server still boots if the volume is ever missing.
+grep -q "$DATA_UUID" /etc/fstab ||
+  echo "UUID=$DATA_UUID /mnt/data ext4 defaults,nofail 0 2" >> /etc/fstab
+mountpoint -q /mnt/data || mount /mnt/data
+mkdir -p /mnt/data/local-path
+log "data volume mounted at /mnt/data"
+
+# --- 2. 2 GiB swap file (4 GiB RAM is tight; k3s allows swap) ---------------
+if [ ! -f /swapfile ]; then
+  fallocate -l 2G /swapfile
+  chmod 600 /swapfile
+  mkswap /swapfile
+fi
+swapon --show=NAME --noheadings | grep -q /swapfile || swapon /swapfile
+grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+log "swap on"
+
+# --- 3. k3s, with the same script as DEV --------------------------------------
+# The private IP stays the same across stop/start; the public one does not.
+TOKEN=$(curl -sf -X PUT http://169.254.169.254/latest/api/token \
+  -H 'X-aws-ec2-metadata-token-ttl-seconds: 300')
+NODE_IP=$(curl -sf -H "X-aws-ec2-metadata-token: $TOKEN" \
+  http://169.254.169.254/latest/meta-data/local-ipv4)
+
+# infra/bootstrap/install-k3s.sh, embedded by Terraform (nothing pulled from Git).
+echo '${install_k3s_b64}' | base64 -d > /usr/local/sbin/install-k3s.sh
+chmod 0755 /usr/local/sbin/install-k3s.sh
+MATINEE_ENV=prod NODE_IP="$NODE_IP" STORAGE_PATH=/mnt/data/local-path \
+  /usr/local/sbin/install-k3s.sh
+log "done"
