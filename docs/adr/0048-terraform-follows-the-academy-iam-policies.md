@@ -1,0 +1,28 @@
+# ADR-048 Terraform follows the academy IAM policies
+
+- **Problem:** The academy controls what we can create with four customer-managed policies. ACCESS, ISOLATION and SERVICES are attached to the trainee's IAM user. BOUNDARY must be the permissions boundary of every role or user the trainee creates. Several of their rules show up only at `apply` time, as an AccessDenied halfway through a stack. Classmates hit one on 8 Dec: a security group created on its own in the console was refused. The most likely cause is the `TagOnCreateInsideVpc` deny, which refuses an untagged create.
+- **Options:** Create by hand in the console and import into Terraform; write Terraform that follows the policy rules from the start.
+- **Decision:** Every stack in `infra/terraform` follows these rules:
+  - **Tag in the create call.** `Owner = trainee-30246` (our IAM user's `Owner` tag) goes into the create call itself, through the provider's `default_tags`. This applies to the VPC, subnet, route table, internet gateway, security group, VPC endpoint, instance, volume and key pair. Adding the tag afterwards is too late: the create is already refused. A different `Owner` value is refused as well.
+  - **Change only what carries our Owner tag.** Changes are refused on any EC2 resource without our `Owner` tag: modify, authorize/revoke, associate, attach, create route, start/stop, delete. The main route table, default security group and default network ACL that AWS creates with every VPC are untagged, so Terraform never manages them. The subnet gets its own route table with an explicit association, and the server gets its own security group.
+  - **Security group rules are inline blocks.** We don't use the tagged `aws_vpc_security_group_*_rule` resources, so a rule never becomes a separately checked, untagged resource.
+  - **Names match `${aws:PrincipalTag/Owner}-*`.** S3 buckets, ECR repositories, SNS topics, Lambda functions, alarms, schedules, and IAM roles, users, policies and instance profiles start with `trainee-30246-`. SSM parameters and log groups sit under `/trainee-30246/`. Our naming (ARCHITECTURE.md §12) already does this.
+  - **Roles and users.** Every role or user is created with the BOUNDARY policy as `permissions_boundary`, and with `Owner` in the create call. Roles can be passed only to `ec2`, `lambda`, `scheduler` and `events`. Each role keeps its `Owner = trainee-30246` tag: the BOUNDARY policy matches resources against `${aws:PrincipalTag/Owner}`, so a role without the tag is denied almost everything.
+  - **Compute.** Only `t3a.medium` and gp3 volumes of at most 30 GB each. `volume_type = "gp3"` is always written out, because an AMI's default may be gp2. No Elastic IP, NAT gateway, load balancer, Auto Scaling group or Spot.
+  - **VPC endpoints.** Only S3 gateway endpoints, in a VPC and route table carrying our `Owner` tag.
+- **Why:**
+  - Each rule comes straight from a Deny or Allow statement in the policies (read 9 Dec).
+  - Following them up front avoids half-created stacks and AccessDenied surprises during apply.
+- **Consequences:**
+  - The VPC's default security group keeps AWS's default rules. Nothing is attached to it.
+  - The S3 endpoint keeps the default allow-all policy, because ECR serves image layers from an AWS-owned S3 bucket.
+  - Roles can never do more than BOUNDARY lists:
+    - ECR pull and push on own repositories;
+    - read own SSM parameters and secrets;
+    - write own log groups; publish to own SNS topics; invoke own Lambda functions;
+    - read and write own S3 objects;
+    - the Session Manager agent; `ssm:SendCommand` to own instances;
+    - start and stop instances with our `Owner` tag; assume own roles.
+  - Roles have no `ssm:PutParameter`, no `ec2:CreateSnapshot` and no KMS actions. The design changes this forces are in ADR-049.
+  - The trainee user can create a separate CI user with the boundary and give it access keys (`ManageTeamCIUser`).
+  - ADR-033 is settled: the policy limits each volume to 30 GB, and root 20 GB + data 10 GB = 30 GB also fits a 30 GB total.
