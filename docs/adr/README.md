@@ -53,3 +53,4 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 047 | [Data store manifests: a Kustomize folder per store, cheap probes, no fsGroup](0047-data-store-manifests-kustomize-folder-per-store-cheap-probes.md) | Accepted |
 | 048 | [Terraform follows the academy IAM policies](0048-terraform-follows-the-academy-iam-policies.md) | Accepted |
 | 049 | [Design changes forced by the role boundary](0049-design-changes-forced-by-the-role-boundary-proposed.md) | Proposed |
+| 050 | [PROD server: pinned AMI, first-boot user-data, encrypted volumes](0050-prod-server-pinned-ami-first-boot-user-data-encrypted-volumes.md) | Accepted |

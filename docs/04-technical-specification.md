@@ -118,8 +118,8 @@ flowchart TB
 | Network | VPC `10.19.0.0/16` (assigned), one public subnet `10.19.1.0/24` in `us-east-1a`, internet gateway, own route table, free S3 gateway endpoint. No NAT gateway, Elastic IP or load balancer (not allowed) (ADR-014). Written to pass the academy IAM policies: tags in every create call, AWS's default route table and security group left untouched (ADR-048) |
 | Security group | Inbound 80 and 443 only; no 22, no 6443; inline rules (ADR-048) |
 | Admin access | SSM Session Manager (shell) and SSM port forwarding (`kubectl`, Argo CD, Prometheus for the laptop Grafana) (ADR-030) |
-| Server | `t3a.medium`, Ubuntu 24.04, IMDSv2 required (hop limit 2), CPU credits `standard` (no surprise charges), 2 GiB swap |
-| Storage | gp3, 30 GB total: root 20 GB + data 10 GB at `/mnt/data` for all volumes (ADR-033; the academy policy allows gp3 ≤ 30 GB per volume) |
+| Server | `t3a.medium`, Ubuntu 24.04 (pinned AMI), IMDSv2 required (hop limit 2), CPU credits `standard` (no surprise charges), 2 GiB swap; first boot by user-data running the same `install-k3s.sh` as DEV (ADR-050) |
+| Storage | gp3, 30 GB total: root 20 GB + data 10 GB at `/mnt/data` for all volumes (ADR-033; the academy policy allows gp3 ≤ 30 GB per volume); both encrypted (`aws/ebs`); the data volume survives a server rebuild (ADR-050) |
 | Public IP | Auto-assigned, changes on each start; a boot script writes it to SSM `/trainee-30246/matinee/public-ip` and sends it by SNS |
 | Start / stop | EventBridge Scheduler, Mon–Fri, Asia/Dhaka; k3s starts by itself and the app becomes healthy without manual steps (ADR-024) |
 | Watchdog | CloudWatch alarm on `StatusCheckFailed` → auto-recover + SNS |

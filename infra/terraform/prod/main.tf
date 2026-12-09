@@ -7,18 +7,23 @@ provider "aws" {
   # call itself carries Owner = our IAM user's Owner tag (ADR-048). The
   # provider sends these tags in that call.
   default_tags {
-    tags = {
-      Owner       = "trainee-30246"
-      Project     = "matinee"
-      Environment = "prod"
-      CostCenter  = "bjit-academy-ysd6-devops-cloud-final-project"
-    }
+    tags = local.common_tags
   }
 }
 
+data "aws_caller_identity" "current" {}
+
 locals {
-  region = "us-east-1"
-  prefix = "trainee-30246-matinee"
+  region     = "us-east-1"
+  account_id = data.aws_caller_identity.current.account_id
+  prefix     = "trainee-30246-matinee"
+
+  common_tags = {
+    Owner       = "trainee-30246"
+    Project     = "matinee"
+    Environment = "prod"
+    CostCenter  = "bjit-academy-ysd6-devops-cloud-final-project"
+  }
 
   vpc_cidr      = "10.19.0.0/16" # assigned by the academy
   public_subnet = "10.19.1.0/24"

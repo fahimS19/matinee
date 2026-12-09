@@ -12,3 +12,17 @@ output "app_security_group_id" {
   description = "ID of trainee-30246-matinee-sg-app."
   value       = aws_security_group.app.id
 }
+
+output "instance_id" {
+  description = "ID of trainee-30246-matinee-ec2-app-01 (for SSM sessions). Its public IP changes on every start."
+  value       = aws_instance.app.id
+}
+
+output "role_arns" {
+  description = "ARNs of the roles (role-export: for the AssumeRole check, ADR-031)."
+  value = {
+    ec2       = aws_iam_role.ec2.arn
+    export    = aws_iam_role.export.arn
+    scheduler = aws_iam_role.scheduler.arn
+  }
+}
