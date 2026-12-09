@@ -30,4 +30,4 @@
   - Changes the ADR-015 consequence: the CI user's key instead of the engineer's.
   - Recovery after losing the data volume = restore the latest dumps (RPO ≤ 1 day). Documented in `07-recovery.md` in W4.
   - ARCHITECTURE.md §11, §13 and §12, the Tech Spec and BUILD_PLAN change once this is accepted.
-  - Not yet tested: SSM SecureString read through a role. The boundary has no `kms:Decrypt`; this should work with the AWS-managed `aws/ssm` key. To be checked with one test parameter in #661150 before External Secrets relies on it.
+  - SSM SecureString read through a role: tested 9 Dec 2026 (#661150). From the PROD instance as `assumed-role/trainee-30246-matinee-role-ec2`, `ssm get-parameter --with-decryption` on `/trainee-30246/matinee/redis-password` returned the value. The boundary has no `kms:Decrypt`, but the AWS-managed `aws/ssm` key works, so External Secrets can use role-ec2.
