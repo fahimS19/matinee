@@ -1,6 +1,6 @@
 # prod
 
-The PROD stack: network (#661148), server, volumes and IAM roles (#661149). ECR and SSM follow in #661150. Design: [ARCHITECTURE.md §11](../../../docs/ARCHITECTURE.md). The rules that make it pass the academy IAM policies are in ADR-048.
+The PROD stack: network (#661148), server, volumes and IAM roles (#661149), ECR repositories and SSM parameters (#661150). Design: [ARCHITECTURE.md §11](../../../docs/ARCHITECTURE.md). The rules that make it pass the academy IAM policies are in ADR-048.
 
 | File | Creates |
 |---|---|
@@ -10,7 +10,9 @@ The PROD stack: network (#661148), server, volumes and IAM roles (#661149). ECR 
 | `iam.tf` | roles `-role-ec2` (+ instance profile), `-role-export` (trusted by role-ec2 only), `-role-scheduler` (start/stop only), each with the academy boundary and an inline policy `-policy-<role>` |
 | `compute.tf` | data volume `-ebs-data-01` (gp3 10 GB, encrypted), server `-ec2-app-01` (`t3a.medium`, pinned Ubuntu 24.04 AMI, IMDSv2 hop limit 2, credits `standard`, root `-ebs-root-01` gp3 20 GB encrypted) and the volume attachment (ADR-050) |
 | `user-data.sh.tftpl` | first boot only: mount the data volume at `/mnt/data`, 2 GiB swap, then the embedded `infra/bootstrap/install-k3s.sh` (`MATINEE_ENV=prod`) |
-| `outputs.tf` | VPC, subnet, security group and instance IDs; role ARNs |
+| `ecr.tf` | one repository `-ecr-<component>` per component (8), tags immutable, scan on push |
+| `ssm.tf` | 12 SecureString parameters `/trainee-30246/matinee/<name>` with the placeholder `change-me`; real values set with `aws ssm put-parameter --overwrite`, kept by `ignore_changes = [value]` (no secret in code or state) |
+| `outputs.tf` | VPC, subnet, security group and instance IDs; role ARNs; ECR repository URLs |
 
 The state bucket comes from [state-bootstrap](../state-bootstrap/README.md) and must exist first.
 
