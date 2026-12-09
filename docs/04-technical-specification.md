@@ -115,11 +115,11 @@ flowchart TB
 | Item | Design |
 |---|---|
 | Terraform | Terraform 1.16, AWS provider 6.75.0 (pinned exactly). `state-bootstrap` stack (local state) creates the versioned, encrypted, private buckets `trainee-30246-matinee-s3-iac-state` and `trainee-30246-matinee-s3-data-raw` with `prevent_destroy`, so destroying `prod` never touches them; `prod` stack uses it as backend with native S3 locking; provider `default_tags` sets the 5 tags (ADR-029) |
-| Network | One VPC, one public subnet, internet gateway, route table, free S3 gateway endpoint. No NAT gateway, Elastic IP or load balancer (not allowed) (ADR-014) |
-| Security group | Inbound 80 and 443 only; no 22, no 6443 |
+| Network | VPC `10.19.0.0/16` (assigned), one public subnet `10.19.1.0/24` in `us-east-1a`, internet gateway, own route table, free S3 gateway endpoint. No NAT gateway, Elastic IP or load balancer (not allowed) (ADR-014). Written to pass the academy IAM policies: tags in every create call, AWS's default route table and security group left untouched (ADR-048) |
+| Security group | Inbound 80 and 443 only; no 22, no 6443; inline rules (ADR-048) |
 | Admin access | SSM Session Manager (shell) and SSM port forwarding (`kubectl`, Argo CD, Prometheus for the laptop Grafana) (ADR-030) |
 | Server | `t3a.medium`, Ubuntu 24.04, IMDSv2 required (hop limit 2), CPU credits `standard` (no surprise charges), 2 GiB swap |
-| Storage | gp3, 30 GB total: root 20 GB + data 10 GB at `/mnt/data` for all volumes (ADR-033, pending confirmation; fallback one 30 GB root) |
+| Storage | gp3, 30 GB total: root 20 GB + data 10 GB at `/mnt/data` for all volumes (ADR-033; the academy policy allows gp3 ≤ 30 GB per volume) |
 | Public IP | Auto-assigned, changes on each start; a boot script writes it to SSM `/trainee-30246/matinee/public-ip` and sends it by SNS |
 | Start / stop | EventBridge Scheduler, Mon–Fri, Asia/Dhaka; k3s starts by itself and the app becomes healthy without manual steps (ADR-024) |
 | Watchdog | CloudWatch alarm on `StatusCheckFailed` → auto-recover + SNS |
@@ -284,7 +284,7 @@ Argo CD, Argo Rollouts, Jenkins, Terraform and chart versions are pinned when fi
 
 | Item | Needed by |
 |---|---|
-| Second EBS volume allowed within the 30 GB limit (ADR-033) | W2 |
-| Assigned VPC CIDR | W2 |
-| Boundary allows `sts:AssumeRole` between own roles, Scheduler role, SNS email (ADR-031) | W2 (9 Dec) |
+| ~~Second EBS volume allowed within the 30 GB limit (ADR-033)~~ Done 9 Dec: allowed (policy checks gp3 ≤ 30 GB per volume) | W2 |
+| ~~Assigned VPC CIDR~~ Done 9 Dec: `10.19.0.0/16` | W2 |
+| Boundary allows `sts:AssumeRole` between own roles, Scheduler role, SNS email (ADR-031). Read 9 Dec: all three allowed by the policies (to confirm in use). The boundary rules out the public IP in SSM, EBS snapshots and `role-ci`: ADR-049, proposed | W2 (9 Dec) |
 | ~~k3s Traefik supports Gateway API standard channel; CRDs bundled or installed separately~~ Done 7 Dec: supported; CRDs not bundled, installed by `install-k3s.sh` | W2 |

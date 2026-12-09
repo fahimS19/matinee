@@ -359,18 +359,19 @@ flowchart TB
 
 | Item                     | Design                                                                                                                                                                 |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| VPC                      | One VPC in the assigned CIDR; one public subnet; internet gateway; route table; free S3 gateway endpoint                                                               |
+| VPC                      | `10.19.0.0/16` (assigned); one public subnet `10.19.1.0/24` in `us-east-1a` (offers `t3a.medium`); internet gateway; own route table `-rt-public` (0.0.0.0/0 → IGW) associated with the subnet; free S3 gateway endpoint on that route table (default allow-all policy: ECR layers come from an AWS S3 bucket). Terraform: `infra/terraform/prod/network.tf` |
 | Why public subnet        | No NAT gateway allowed, and customers must reach the app. Exposure is limited by the security group                                                                    |
-| Security group           | Inbound 80 and 443 from anywhere. No 22, no 6443. Outbound all                                                                                                         |
+| Security group           | Inbound 80 and 443 from anywhere. No 22, no 6443. Outbound all. Rules are inline blocks (ADR-048)                                                                      |
 | Admin access             | SSM Session Manager (shell) and SSM port forwarding (`kubectl`, Argo CD, Prometheus for the laptop Grafana)                                                                                      |
 | Instance                 | `t3a.medium`, Ubuntu 24.04, IMDSv2 required (hop limit 2 so pods can use the instance role), detailed monitoring off                                                   |
-| Storage                  | gp3 root 20 GB (OS, k3s, images) + gp3 data 10 GB mounted at `/mnt/data` (all PVCs) — two volumes pending confirmation that the 30 GB limit is a total, not per volume |
+| Storage                  | gp3 root 20 GB (OS, k3s, images) + gp3 data 10 GB mounted at `/mnt/data` (all PVCs) (ADR-033: the policy allows gp3 ≤ 30 GB per volume; 30 GB in total) |
 | Swap                     | 2 GiB swap file; kubelet `--fail-swap-on=false`                                                                                                                        |
 | Public IP                | Auto-assigned, changes on every start. A boot script writes it to SSM `/trainee-30246/matinee/public-ip` and publishes it to SNS                                       |
 | Start/stop               | EventBridge Scheduler (`ec2:StartInstances` / `ec2:StopInstances`), Mon–Fri, Asia/Dhaka                                                                                |
 | Self-healing after start | k3s is a systemd unit; data on the data volume; readiness probes + connection retries order the startup                                                                |
 | Watchdog                 | CloudWatch alarm on `StatusCheckFailed` → auto-recover action + SNS                                                                                                    |
-| IAM                      | Every role has the 5 tags and permissions boundary `BJIT-ACADEMY-YSD6-DEVOPS-CLOUD-TRAINEES-BOUNDARY`                                                                  |
+| IAM                      | Every role has the 5 tags and permissions boundary `BJIT-ACADEMY-YSD6-DEVOPS-CLOUD-TRAINEES-BOUNDARY`. The `Owner` tag is required: the boundary matches resources against `${aws:PrincipalTag/Owner}` |
+| Academy policies         | ADR-048: tags in every create call, never change untagged resources (the VPC's main route table, default SG and NACL stay unmanaged), names `trainee-30246-*` / `/trainee-30246/*`, `t3a.medium` and gp3 ≤ 30 GB only, S3 gateway endpoints only. Items the boundary rules out (public IP in SSM, EBS snapshots + prune Lambda, `role-ci`): ADR-049, proposed |
 
 IAM roles:
 
@@ -586,7 +587,7 @@ Each service folder: source, tests, `Dockerfile` + `.dockerignore`, `README.md` 
 | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
 | AWS resource name                             | `trainee-30246-matinee-<type>-<role>[-<nn>]`, lowercase, hyphens, < 63 chars                                                                                      | `trainee-30246-matinee-ec2-app-01`                  |
 | AWS tags (all 5, via provider `default_tags`) | `Name`, `Owner=trainee-30246`, `Project=matinee`, `Environment=prod`, `CostCenter=bjit-academy-ysd6-devops-cloud-final-project`                                   |                                                     |
-| VPC / subnet / SG                             | `-vpc-main`, `-subnet-public-a`, `-sg-app`                                                                                                                        |                                                     |
+| VPC / subnet / SG                             | `-vpc-main`, `-subnet-public-a`, `-sg-app`; internet gateway `-igw-main`, route table `-rt-public`, S3 endpoint `-vpce-s3`                                         |                                                     |
 | EBS                                           | `-ebs-root-01`, `-ebs-data-01`                                                                                                                                    |                                                     |
 | S3                                            | `-s3-iac-state`, `-s3-backup`, `-s3-data-raw`                                                                                                                     | `trainee-30246-matinee-s3-data-raw`                 |
 | ECR                                           | `-ecr-<component>` for `frontend`, `user-svc`, `catalog-svc`, `booking-svc`, `payment-svc`, `notification-svc`, `data-export`, `data-generator`                   | `trainee-30246-matinee-ecr-booking-svc`             |
