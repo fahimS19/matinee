@@ -123,7 +123,7 @@ flowchart TB
 | Public IP | Auto-assigned, changes on each start; a boot script writes it to SSM `/trainee-30246/matinee/public-ip` and sends it by SNS |
 | Start / stop | EventBridge Scheduler, Mon–Fri, Asia/Dhaka; k3s starts by itself and the app becomes healthy without manual steps (ADR-024) |
 | Watchdog | CloudWatch alarm on `StatusCheckFailed` → auto-recover + SNS |
-| Registry | ECR repo per component `trainee-30246-matinee-ecr-<component>`, tag immutability, scan on push |
+| Registry | ECR repo per component `trainee-30246-matinee-ecr-<component>`, tag immutability, scan on push (`infra/terraform/prod/ecr.tf`) |
 | Buckets | `-s3-iac-state`, `-s3-backup` (14-day lifecycle), `-s3-data-raw` (never deleted); all private, block public access, SSE-S3 |
 
 IAM roles (all with the 5 tags and boundary `BJIT-ACADEMY-YSD6-DEVOPS-CLOUD-TRAINEES-BOUNDARY`):
@@ -286,5 +286,5 @@ Argo CD, Argo Rollouts, Jenkins, Terraform and chart versions are pinned when fi
 |---|---|
 | ~~Second EBS volume allowed within the 30 GB limit (ADR-033)~~ Done 9 Dec: allowed (policy checks gp3 ≤ 30 GB per volume) | W2 |
 | ~~Assigned VPC CIDR~~ Done 9 Dec: `10.19.0.0/16` | W2 |
-| Boundary allows `sts:AssumeRole` between own roles, Scheduler role, SNS email (ADR-031). Read 9 Dec: all three allowed by the policies (to confirm in use). The boundary rules out the public IP in SSM, EBS snapshots and `role-ci`: ADR-049, proposed | W2 (9 Dec) |
+| Boundary allows `sts:AssumeRole` between own roles, Scheduler role, SNS email (ADR-031). Read 9 Dec: all three allowed by the policies; AssumeRole confirmed in use 9 Dec (#661149), Scheduler and SNS in Phase 3. The boundary rules out the public IP in SSM, EBS snapshots and `role-ci`: ADR-049, proposed | W2 (9 Dec) |
 | ~~k3s Traefik supports Gateway API standard channel; CRDs bundled or installed separately~~ Done 7 Dec: supported; CRDs not bundled, installed by `install-k3s.sh` | W2 |

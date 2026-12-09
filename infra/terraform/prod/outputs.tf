@@ -26,3 +26,8 @@ output "role_arns" {
     scheduler = aws_iam_role.scheduler.arn
   }
 }
+
+output "ecr_repository_urls" {
+  description = "Push/pull URLs of the ECR repositories, by component."
+  value       = { for k, r in aws_ecr_repository.app : k => r.repository_url }
+}
