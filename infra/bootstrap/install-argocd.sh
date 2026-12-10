@@ -103,6 +103,12 @@ spec:
         # Compare Git and cluster with a server dry run, so fields the API
         # server fills in (e.g. in StatefulSet volume claims) are no diff.
         controller.diff.server.side: true
+        # Fewer syncs and applies at the same time: each apply holds the API
+        # schemas in memory, and 16 apps at once pushed the controller past
+        # its limit (OOMKilled on the first DEV sync, 10 Dec).
+        controller.status.processors: 5
+        controller.operation.processors: 3
+        controller.kubectl.parallelism.limit: 2
       cm:
         exec.enabled: false
         # Lets the root app wait for each child Application to be Healthy
@@ -127,9 +133,13 @@ spec:
     applicationSet:
       replicas: 0
     controller:
+      # GOMEMLIMIT makes Go collect garbage harder before the container limit.
+      env:
+        - name: GOMEMLIMIT
+          value: 600MiB
       resources:
-        requests: { cpu: 100m, memory: 192Mi }
-        limits: { cpu: 1000m, memory: 384Mi }
+        requests: { cpu: 100m, memory: 256Mi }
+        limits: { cpu: 1000m, memory: 768Mi }
     repoServer:
       resources:
         requests: { cpu: 50m, memory: 64Mi }
@@ -152,8 +162,11 @@ else
 fi
 
 log "waiting for Argo CD (first install ~3 min)"
+# The CRDs appear a few seconds before the Deployments, so wait until both
+# workloads exist; "rollout status" fails at once on a missing object.
 for _ in $(seq 1 60); do
-  kubectl get crd applications.argoproj.io > /dev/null 2>&1 && break
+  kubectl -n argocd get deployment/argocd-repo-server statefulset/argocd-application-controller \
+    > /dev/null 2>&1 && break
   sleep 5
 done
 kubectl wait --for=condition=Established crd/applications.argoproj.io --timeout=60s > /dev/null

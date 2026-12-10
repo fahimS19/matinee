@@ -417,7 +417,7 @@ Rules:
 
 - Jenkins only builds a service when `services/<service>/**` changed; commits touching only `deploy/` trigger no build (no loop).
 - Jenkins never runs `kubectl` against PROD; PROD only changes through Git.
-- Argo CD auto-sync with self-heal and prune on; manual cluster changes are reverted. Exception: `ignoreDifferences` on `HTTPRoute` backend weights, which Argo Rollouts owns during a canary.
+- Argo CD auto-sync with self-heal and prune on; manual cluster changes are reverted. Exceptions (`ignoreDifferences` + `RespectIgnoreDifferences`): fields Argo Rollouts owns, i.e. the `rollouts-pod-template-hash` selector it adds to the stable and canary `Service` (field manager `rollouts-controller`, from #661154) and the `HTTPRoute` backend weights during a canary (Phase 3).
 - App manifests: Kustomize `base` + `overlays/{dev,prod}`. Third-party components: pinned Helm charts with their values inside the Argo CD Application (Sealed Secrets), or a pinned release manifest through Kustomize (Argo Rollouts).
 - Jenkins itself is code: Configuration as Code (`casc.yaml`), jobs defined in the repo, run with Docker Compose on the VM. GitHub can't reach the laptop, so jobs poll SCM.
 
@@ -505,7 +505,7 @@ flowchart LR
 | Component                                                    | Memory limit target                                                                                   |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
 | OS + k3s + Traefik + CoreDNS + metrics-server                | ~650 MiB                                                                                              |
-| Argo CD (trimmed) + Argo Rollouts                            | ~450 MiB                                                                                              |
+| Argo CD (trimmed) + Argo Rollouts (controller limit 768 MiB for sync peaks) | ~450 MiB                                                                                              |
 | External Secrets                                             | ~80 MiB                                                                                               |
 | PostgreSQL                                                   | 256 MiB                                                                                               |
 | MongoDB (WiredTiger cache 0.25 GB)                           | 384 MiB                                                                                               |
