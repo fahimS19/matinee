@@ -109,7 +109,7 @@ Every choice has a decision record in [docs/adr/](adr/README.md).
 | Registry | ECR, immutable tags | Same image DEV → PROD | Rebuild per env | 019 |
 | Secrets | SSM + External Secrets (PROD), Sealed Secrets (DEV) | No secrets in Git or images | SOPS, plain Secrets | 020 |
 | Monitoring | Prometheus, Grafana, Alertmanager; Fluent Bit → CloudWatch | Needed for canary analysis and SLOs; logs off the node | Loki, CloudWatch only | 021, 022 |
-| Backups | `pg_dump` / `mongodump` to S3 + EBS snapshots | Restore anywhere, fast volume restore | Velero | 023 |
+| Backups | `pg_dump` / `mongodump` to S3 (no EBS snapshots: academy boundary, ADR-049) | Restore anywhere, including a rebuilt server | Velero | 023, 049 |
 | Start/stop | EventBridge Scheduler | No code, time-zone aware | Lambda | 024 |
 | Data | Export CronJob → S3 raw → Databricks (push) | Matches Free Edition limits; raw kept | Pull from S3 (not possible) | 025 |
 
@@ -132,7 +132,7 @@ Every choice has a decision record in [docs/adr/](adr/README.md).
 
 ## 7. Cost estimate
 
-About **13–16 USD per month** (~220 running hours): EC2 compute ~8–10, EBS 30 GB ~2.5–3, public IPv4 ~1.1, snapshots/S3/ECR/CloudWatch/SNS/Lambda ~1–2. The server runs 09:00–19:00 Mon–Fri only; Cost Explorer checked twice a week (filter `Owner = trainee-30246`); everything destroyed at handover.
+About **13–16 USD per month** (~220 running hours): EC2 compute ~8–10, EBS 30 GB ~2.5–3, public IPv4 ~1.1, S3/ECR/CloudWatch/SNS ~1–2. The server runs 09:00–19:00 Mon–Fri only; Cost Explorer checked twice a week (filter `Owner = trainee-30246`); everything destroyed at handover.
 
 ## 8. Engineering standards
 

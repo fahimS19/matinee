@@ -22,6 +22,9 @@ locals {
     "jwt-public-key",
     # data-export job, read through role-export (ADR-031)
     "databricks-token",
+    # SSH deploy key (read-only) with which PROD Argo CD reads the private
+    # GitHub repo; the first-boot script copies it into Argo CD (ADR-051)
+    "github-deploy-key-argocd",
   ])
 }
 

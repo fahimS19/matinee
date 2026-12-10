@@ -1,0 +1,53 @@
+# What Jenkins may do in the DEV cluster: create and update the image pull
+# Secret "ecr-pull" in namespace matinee, nothing else (#661152).
+# Applied by ci/jenkins/install-jenkins.sh, which turns the token below into
+# the kubeconfig Jenkins uses.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: matinee
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: jenkins-ecr-pull
+  namespace: matinee
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: jenkins-ecr-pull
+  namespace: matinee
+rules:
+  # "create" cannot be limited to one name in Kubernetes RBAC.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["ecr-pull"]
+    verbs: ["get", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: jenkins-ecr-pull
+  namespace: matinee
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: jenkins-ecr-pull
+subjects:
+  - kind: ServiceAccount
+    name: jenkins-ecr-pull
+    namespace: matinee
+---
+# A long-lived token for the ServiceAccount (Kubernetes fills it in).
+apiVersion: v1
+kind: Secret
+metadata:
+  name: jenkins-ecr-pull-token
+  namespace: matinee
+  annotations:
+    kubernetes.io/service-account.name: jenkins-ecr-pull
+type: kubernetes.io/service-account-token

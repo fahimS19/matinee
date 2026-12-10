@@ -398,7 +398,7 @@ Done when: Argo CD shows every app Synced and Healthy in DEV and PROD, and a boo
 
 ```text
 Goal: Images are built by CI, not by hand on my laptop (ADR-015).
-Approach: ci/jenkins/: Jenkins in Docker Compose on the VM, configured as code (JCasC, pinned plugins), polling GitHub. A first job builds every component and pushes trainee-30246-matinee-ecr-<component>:<git-sha> using role-ci (ECR push only). A small job refreshes the ECR pull secret for DEV.
+Approach: ci/jenkins/: Jenkins in Docker Compose on the VM, configured as code (JCasC, pinned plugins), polling GitHub. A first job builds every component and pushes trainee-30246-matinee-ecr-<component>:<git-sha> with the CI user trainee-30246-matinee-user-ci (ECR push only, ADR-049). A small job refreshes the ECR pull secret for DEV.
 Done when: Jenkins comes up configured from the repo after a container restart, and every image tag is in ECR.
 ```
 
@@ -624,18 +624,18 @@ Done when: By Thu 24 Dec 17:00 a restore and a recovery are shown with measured 
 
 ```text
 Goal: Losing a pod, a database or the whole server does not scare us (must-have 6).
-Approach: Daily logical backups and volume snapshots, a timed restore and a timed full rebuild, and a set of failure tests.
+Approach: Daily logical backups, a timed restore and a timed full rebuild, and a set of failure tests.
 Done when: A restore and a full rebuild have been timed, the failure tests are recorded, and RTO and RPO are stated.
 ```
 
-#### Task 1 — Back up the databases to S3 and snapshot the data volume · #661186
+#### Task 1 — Back up the databases to S3 · #661186
 
 `Task 1 · parent: Epic 4 › Story 1 · 21 Dec → 21 Dec · 4 h`
 
 ```text
 Goal: There is always a recent copy of the data outside the cluster (ADR-023).
-Approach: Backup CronJob at 18:30: pg_dump of each database and mongodump to s3://trainee-30246-matinee-s3-backup/<store>/date=YYYY-MM-DD/ (bucket with 14-day lifecycle, created here by Terraform). EventBridge Scheduler snapshot of the data volume at 18:45, keep 7 (small prune Lambda), all from Terraform. Alert if the backup job fails.
-Done when: The day's dump files are in S3, a snapshot exists with the right name and tags, and old ones are pruned.
+Approach: Backup CronJob at 18:30: pg_dump of each database and mongodump to s3://trainee-30246-matinee-s3-backup/<store>/date=YYYY-MM-DD/ (bucket with 14-day lifecycle, created here by Terraform). No volume snapshots: the academy boundary has no ec2:CreateSnapshot (ADR-049). Alert if the backup job fails.
+Done when: The day's dump files are in S3 under the right prefix, and files older than 14 days are removed by the lifecycle rule.
 ```
 
 #### Task 2 — Restore a database and time a full rebuild · #661187
@@ -836,6 +836,6 @@ Done when: The presentation is given and the destroy is running.
 
 ```text
 Goal: No cost continues after the engagement, and the project record is complete.
-Approach: Check EC2, EBS volumes and snapshots, S3 buckets, ECR, CloudWatch log groups, SSM parameters, SNS, schedules and Lambda with the Owner tag and in Cost Explorer; post the proof. Write the reflection (what went well, what I would change, the hardest problem I solved). Close tickets and complete time logs.
+Approach: Check EC2, EBS volumes and snapshots, S3 buckets, ECR, CloudWatch log groups, SSM parameters, SNS and schedules with the Owner tag and in Cost Explorer; post the proof. Write the reflection (what went well, what I would change, the hardest problem I solved). Close tickets and complete time logs.
 Done when: The clean-up proof and reflection are on Redmine the same day, and every ticket is closed with time logged.
 ```

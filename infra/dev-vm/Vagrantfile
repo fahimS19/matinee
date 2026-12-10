@@ -30,4 +30,17 @@ Vagrant.configure("2") do |config|
   # Same script as PROD; safe to re-run with "vagrant provision".
   config.vm.provision "k3s", type: "shell", path: "../bootstrap/install-k3s.sh",
     env: { "MATINEE_ENV" => "dev", "NODE_IP" => NODE_IP }
+
+  # Jenkins (ADR-015, #661152): Docker for the builds, then Jenkins in Docker
+  # Compose. The secret files come from the laptop folder %USERPROFILE%\.matinee\jenkins,
+  # outside the repo (ci/jenkins/README.md); without it Jenkins is skipped.
+  config.vm.provision "docker", type: "shell", path: "install-docker.sh"
+  config.vm.provision "jenkins-files", type: "file",
+    source: "../../ci/jenkins", destination: "/tmp/matinee-jenkins"
+  jenkins_secrets = File.join(Dir.home, ".matinee", "jenkins")
+  if File.directory?(jenkins_secrets)
+    config.vm.provision "jenkins-secrets", type: "file",
+      source: jenkins_secrets, destination: "/tmp/matinee-jenkins-secrets"
+  end
+  config.vm.provision "jenkins", type: "shell", path: "../../ci/jenkins/install-jenkins.sh"
 end

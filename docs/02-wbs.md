@@ -107,7 +107,7 @@ Estimates are in hours and are set on Tasks only; every working day is planned a
 | WBS | Story / Task | MH | Est. | Redmine |
 |---|---|---|---|---|
 | **4.1** | **Data is protected and failures are rehearsed** | 6 | 11 | #661185 |
-| 4.1.1 | Back up the databases to S3 and snapshot the data volume | 6 | 4 | #661186 |
+| 4.1.1 | Back up the databases to S3 | 6 | 4 | #661186 |
 | 4.1.2 | Restore a database and time a full rebuild | 6 | 4 | #661187 |
 | 4.1.3 | Run the failure tests and record the results | 6 | 3 | #661188 |
 | **4.2** | **The platform is secure** | 7 | 6 | #661189 |
