@@ -1,0 +1,27 @@
+# ADR-051 Credentials for Jenkins and Argo CD
+
+- **Problem:** The GitHub repository is private. Jenkins must read it now and write image tags to it from Phase 3 (ADR-016). Argo CD in DEV and in PROD must read it. Jenkins also needs AWS credentials to push images (ADR-049) and a way to renew DEV's ECR pull Secret. None of these values may be in Git, and Jenkins must come up configured with no clicks in its UI (configuration as code), including after `vagrant destroy/up`.
+- **Options:**
+  - Git access:
+    - (a) one GitHub fine-grained personal access token for all three;
+    - (b) one SSH deploy key per consumer.
+  - Getting the values into Jenkins:
+    - (a) typed once into the Jenkins UI (stored in `jenkins_home`, lost on rebuild);
+    - (b) files on the VM, mounted into the container, read by JCasC with `${readFile:...}`.
+  - PROD Argo CD key:
+    - (a) copied onto the server by hand after each rebuild;
+    - (b) an SSM SecureString that the first-boot script reads with the instance role.
+- **Decision:**
+  - Three SSH deploy keys on the repository (b): `jenkins` with write access, `argocd-dev` and `argocd-prod` read-only. The private keys stay in `%USERPROFILE%\.matinee\` on the laptop.
+  - Jenkins (b): the files sit in `%USERPROFILE%\.matinee\jenkins\` (`admin-password`, `aws-access-key-id`, `aws-secret-access-key`, `git-deploy-key`). Vagrant uploads them, `ci/jenkins/install-jenkins.sh` stores them in `/opt/matinee/jenkins-secrets` (owner = the container's jenkins user, mode 0400), Docker Compose mounts them as `secrets`, and `casc.yaml` turns them into Jenkins credentials. The CI user's access key is made with `aws iam create-access-key`, not by Terraform, so it is never in the Terraform state.
+  - GitHub's SSH host key is pinned in `casc.yaml` (the ed25519 key published at `api.github.com/meta`), so the deploy key is only ever sent to the real GitHub.
+  - DEV pull Secret: a ServiceAccount `jenkins-ecr-pull` that may only create/update Secret `ecr-pull` in namespace `matinee`; Jenkins gets a kubeconfig for that ServiceAccount, not the cluster admin one.
+  - PROD Argo CD key (b): SSM SecureString `/trainee-30246/matinee/github-deploy-key-argocd` (13th parameter, placeholder from Terraform, real value set with `put-parameter --overwrite`).
+- **Why:**
+  - A deploy key opens one repository only, and a read-only key in a cluster cannot change the code. A token would give every holder the same write access.
+  - Files + JCasC keep Jenkins fully rebuildable from Git plus one laptop folder; nothing is configured by hand in the UI.
+  - Each credential can do as little as possible: ECR push for the CI user, one Secret for the ServiceAccount, read-only Git for Argo CD.
+- **Consequences:**
+  - The laptop folder `%USERPROFILE%\.matinee\` must be kept safe (and backed up); losing it means making new keys, which is quick.
+  - Jenkins mounts the VM's Docker socket to build images. Whoever controls Jenkins controls the VM (Docker access = root). Accepted for the DEV VM only; Jenkins is reachable only on the host-only network `192.168.56.0/24` and needs a login.
+  - Changing a deploy key: add the new one on GitHub, replace the file (or SSM value), re-run the provisioner (DEV) or the bootstrap (PROD), delete the old one on GitHub.

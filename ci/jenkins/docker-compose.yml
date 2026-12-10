@@ -1,0 +1,47 @@
+# Jenkins on the DEV VM (ADR-015). Started by ci/jenkins/install-jenkins.sh
+# (Vagrant provisioner "jenkins") from /opt/matinee/jenkins on the VM.
+# UI: http://192.168.56.10:8081
+name: matinee-ci
+
+services:
+  jenkins:
+    build: .
+    image: matinee-jenkins:2.580.3
+    restart: unless-stopped
+    ports:
+      - "8081:8080"
+    environment:
+      JAVA_OPTS: "-Djenkins.install.runSetupWizard=false -Xmx768m"
+    # Membership of the VM's docker group, so the jenkins user (uid 1000) can
+    # use the mounted Docker socket. The number is written to .env by the
+    # install script. Note: access to the Docker socket is root on the VM;
+    # accepted for the DEV VM only (ADR-051).
+    group_add:
+      - "${DOCKER_GID:?set by install-jenkins.sh}"
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+    # Each secret is a file in /opt/matinee/jenkins-secrets on the VM, mounted
+    # read-only at /run/secrets/<name> and read by casc.yaml.
+    secrets:
+      - admin-password
+      - aws-access-key-id
+      - aws-secret-access-key
+      - git-deploy-key
+      - kubeconfig
+    mem_limit: 1g
+
+secrets:
+  admin-password:
+    file: /opt/matinee/jenkins-secrets/admin-password
+  aws-access-key-id:
+    file: /opt/matinee/jenkins-secrets/aws-access-key-id
+  aws-secret-access-key:
+    file: /opt/matinee/jenkins-secrets/aws-secret-access-key
+  git-deploy-key:
+    file: /opt/matinee/jenkins-secrets/git-deploy-key
+  kubeconfig:
+    file: /opt/matinee/jenkins-secrets/kubeconfig
+
+volumes:
+  jenkins_home: {}

@@ -18,7 +18,7 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 012 | [One bootstrap script for DEV and PROD](0012-one-bootstrap-script-for-dev-and-prod.md) | Accepted |
 | 013 | [Data stores as own StatefulSets with official images](0013-data-stores-as-own-statefulsets-with-official-images.md) | Accepted |
 | 014 | [PROD network: one public subnet, no NAT, admin via SSM](0014-prod-network-one-public-subnet-no-nat-admin-via-ssm.md) | Accepted |
-| 015 | [Jenkins for CI, inside the DEV VM](0015-jenkins-for-ci-inside-the-dev-vm.md) | Accepted |
+| 015 | [Jenkins for CI, inside the DEV VM](0015-jenkins-for-ci-inside-the-dev-vm.md) | Accepted (credentials changed by ADR-049) |
 | 016 | [GitOps with Argo CD; Jenkins writes image tags to Git](0016-gitops-with-argo-cd-jenkins-writes-image-tags-to-git.md) | Accepted |
 | 017 | [Argo Rollouts canary with automatic rollback](0017-argo-rollouts-canary-with-automatic-rollback.md) | Accepted |
 | 018 | [Kustomize for own apps, Helm for third-party components](0018-kustomize-for-own-apps-helm-for-third-party-components.md) | Accepted |
@@ -26,7 +26,7 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 020 | [Secrets: SSM + External Secrets (PROD), Sealed Secrets (DEV)](0020-secrets-ssm-external-secrets-prod-sealed-secrets-dev.md) | Accepted |
 | 021 | [Observability: Prometheus stack + Fluent Bit → CloudWatch](0021-observability-prometheus-stack-fluent-bit-cloudwatch.md) | Accepted |
 | 022 | [Alerts by SNS email; CloudWatch watchdog for the server](0022-alerts-by-sns-email-cloudwatch-watchdog-for-the-server.md) | Accepted |
-| 023 | [Backups: logical dumps to S3 + EBS snapshots](0023-backups-logical-dumps-to-s3-ebs-snapshots.md) | Accepted |
+| 023 | [Backups: logical dumps to S3 + EBS snapshots](0023-backups-logical-dumps-to-s3-ebs-snapshots.md) | Accepted (snapshots dropped by ADR-049) |
 | 024 | [Scheduled start/stop with EventBridge Scheduler](0024-scheduled-start-stop-with-eventbridge-scheduler.md) | Accepted |
 | 025 | [Data flow: export job → S3 raw → Databricks (push)](0025-data-flow-export-job-s3-raw-databricks-push.md) | Accepted |
 | 026 | [Data generator drives the public API](0026-data-generator-drives-the-public-api.md) | Accepted |
@@ -52,5 +52,6 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 046 | [DEV VM memory 7 GiB instead of 10 GiB](0046-dev-vm-memory-7-gib-instead-of-10-gib.md) | Accepted |
 | 047 | [Data store manifests: a Kustomize folder per store, cheap probes, no fsGroup](0047-data-store-manifests-kustomize-folder-per-store-cheap-probes.md) | Accepted |
 | 048 | [Terraform follows the academy IAM policies](0048-terraform-follows-the-academy-iam-policies.md) | Accepted |
-| 049 | [Design changes forced by the role boundary](0049-design-changes-forced-by-the-role-boundary-proposed.md) | Proposed |
+| 049 | [Design changes forced by the role boundary](0049-design-changes-forced-by-the-role-boundary-proposed.md) | Accepted |
 | 050 | [PROD server: pinned AMI, first-boot user-data, encrypted volumes](0050-prod-server-pinned-ami-first-boot-user-data-encrypted-volumes.md) | Accepted |
+| 051 | [Credentials for Jenkins and Argo CD](0051-credentials-for-jenkins-and-argo-cd.md) | Accepted |

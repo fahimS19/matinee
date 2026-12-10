@@ -78,7 +78,7 @@ Same bootstrap script, same manifests (Kustomize overlays differ only in image t
 
 - **VM** defined in the `Vagrantfile`: box Ubuntu 24.04, 4 vCPU, 7 GiB RAM (ADR-046), private network `192.168.56.10`. Provisioning runs `install-k3s.sh` with DEV variables. `vagrant destroy -f && vagrant up` rebuilds DEV from scratch (ADR-010).
 - **k3s** with its bundled Traefik (Gateway API provider on), ServiceLB, local-path storage, metrics-server and NetworkPolicy enforcement.
-- **Jenkins** runs in Docker Compose on the same VM, outside the cluster, configured as code (JCasC, `ci/jenkins/`), jobs from the repo, polling GitHub (GitHub cannot reach the laptop). It uses the engineer's key only to assume `role-ci` (ECR push only) (ADR-015).
+- **Jenkins** runs in Docker Compose on the same VM, outside the cluster, configured as code (JCasC, `ci/jenkins/`), jobs from the repo, polling GitHub (GitHub cannot reach the laptop). It pushes with the access key of the CI user `trainee-30246-matinee-user-ci` (ECR push/pull only), read from a file on the VM by JCasC (ADR-015, ADR-049, ADR-051).
 - **Argo CD** (trimmed: no Dex, notifications or ApplicationSet controller) syncs `deploy/argocd/dev` (app of apps).
 - DEV-only helpers: Mailpit (e-tickets and alert mail), MinIO (stand-in for S3), admin HTTPRoutes for Argo CD, Prometheus and Mailpit. Grafana runs on the laptop, not in the VM (ADR-044).
 
@@ -120,7 +120,7 @@ flowchart TB
 | Admin access | SSM Session Manager (shell) and SSM port forwarding (`kubectl`, Argo CD, Prometheus for the laptop Grafana) (ADR-030) |
 | Server | `t3a.medium`, Ubuntu 24.04 (pinned AMI), IMDSv2 required (hop limit 2), CPU credits `standard` (no surprise charges), 2 GiB swap; first boot by user-data running the same `install-k3s.sh` as DEV (ADR-050) |
 | Storage | gp3, 30 GB total: root 20 GB + data 10 GB at `/mnt/data` for all volumes (ADR-033; the academy policy allows gp3 ≤ 30 GB per volume); both encrypted (`aws/ebs`); the data volume survives a server rebuild (ADR-050) |
-| Public IP | Auto-assigned, changes on each start; a boot script writes it to SSM `/trainee-30246/matinee/public-ip` and sends it by SNS |
+| Public IP | Auto-assigned, changes on each start; read with `aws ec2 describe-instances`; from Phase 3 a boot script sends it by SNS email (not to SSM: the boundary has no `ssm:PutParameter`, ADR-049) |
 | Start / stop | EventBridge Scheduler, Mon–Fri, Asia/Dhaka; k3s starts by itself and the app becomes healthy without manual steps (ADR-024) |
 | Watchdog | CloudWatch alarm on `StatusCheckFailed` → auto-recover + SNS |
 | Registry | ECR repo per component `trainee-30246-matinee-ecr-<component>`, tag immutability, scan on push (`infra/terraform/prod/ecr.tf`) |
@@ -132,8 +132,9 @@ IAM roles (all with the 5 tags and boundary `BJIT-ACADEMY-YSD6-DEVOPS-CLOUD-TRAI
 |---|---|---|
 | `trainee-30246-matinee-role-ec2` | The server (instance profile) | Pull from ECR; read own SSM parameters; write own log groups; publish to the alert topic; write backups; Session Manager; assume the export role |
 | `trainee-30246-matinee-role-export` | Data export job | Write to the `data-raw` bucket; read the Databricks token |
-| `trainee-30246-matinee-role-ci` | Jenkins (via the engineer's key) | Push to the matinee ECR repos only |
-| `trainee-30246-matinee-role-scheduler` | EventBridge Scheduler | Start/stop the instance; snapshot the data volume |
+| `trainee-30246-matinee-role-scheduler` | EventBridge Scheduler | Start/stop the instance |
+
+IAM user (boundary + 5 tags): `trainee-30246-matinee-user-ci`, used by Jenkins with its own access key; ECR login + push/pull on the matinee repos only. It replaces the planned `role-ci` (ADR-049).
 
 ## 6. Kubernetes layout (both clusters)
 
@@ -204,7 +205,7 @@ Secrets: database passwords, MongoDB and RabbitMQ logins, JWT key pair, Databric
 | Item | Design |
 |---|---|
 | Logical backups | Daily 18:30 `pg_dump` (each database) + `mongodump` → `s3://trainee-30246-matinee-s3-backup/…/date=YYYY-MM-DD/`, kept 14 days |
-| Volume snapshots | Daily 18:45 EBS snapshot of the data volume, keep 7 (small prune Lambda) |
+| Volume snapshots | None scheduled (the boundary has no `ec2:CreateSnapshot`, ADR-049); a manual snapshot before risky changes |
 | Not backed up | Redis (temporary holds), RabbitMQ in-flight messages |
 | Drills | Restore one database from S3; full rebuild (destroy → apply → Argo CD sync → restore), timed |
 | Targets | RPO ≤ 24 h; RTO ≤ 30 min for a full rebuild (to be measured) |
@@ -286,5 +287,5 @@ Argo CD, Argo Rollouts, Jenkins, Terraform and chart versions are pinned when fi
 |---|---|
 | ~~Second EBS volume allowed within the 30 GB limit (ADR-033)~~ Done 9 Dec: allowed (policy checks gp3 ≤ 30 GB per volume) | W2 |
 | ~~Assigned VPC CIDR~~ Done 9 Dec: `10.19.0.0/16` | W2 |
-| Boundary allows `sts:AssumeRole` between own roles, Scheduler role, SNS email (ADR-031). Read 9 Dec: all three allowed by the policies; AssumeRole confirmed in use 9 Dec (#661149), Scheduler and SNS in Phase 3. The boundary rules out the public IP in SSM, EBS snapshots and `role-ci`: ADR-049, proposed | W2 (9 Dec) |
+| Boundary allows `sts:AssumeRole` between own roles, Scheduler role, SNS email (ADR-031). Read 9 Dec: all three allowed by the policies; AssumeRole confirmed in use 9 Dec (#661149), Scheduler and SNS in Phase 3. The boundary rules out the public IP in SSM, EBS snapshots and `role-ci`: ADR-049, accepted 10 Dec | W2 (9 Dec) |
 | ~~k3s Traefik supports Gateway API standard channel; CRDs bundled or installed separately~~ Done 7 Dec: supported; CRDs not bundled, installed by `install-k3s.sh` | W2 |

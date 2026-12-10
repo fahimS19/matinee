@@ -1,0 +1,87 @@
+# Jenkins Configuration as Code (ADR-015, ADR-051). Read at every start, so the
+# running Jenkins always equals this file; changes made in the UI are lost.
+#
+# Secret values are never in this file: "${readFile:/run/secrets/<name>}" reads
+# a file that Docker Compose mounts from /opt/matinee/jenkins-secrets on the
+# VM (ci/jenkins/README.md). Inside the Job DSL script below, a "$" would be
+# read by JCasC as a variable, so the script uses none.
+
+jenkins:
+  systemMessage: "Matinee CI. Configured from ci/jenkins/casc.yaml in Git: changes made here are lost on restart."
+  numExecutors: 2
+  mode: NORMAL
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: admin
+          name: Matinee admin
+          password: "${readFile:/run/secrets/admin-password}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+
+security:
+  # Trust exactly GitHub's published SSH host key (api.github.com/meta), so a
+  # fake "github.com" cannot receive our deploy key.
+  gitHostKeyVerificationConfiguration:
+    sshHostKeyVerificationStrategy:
+      manuallyProvidedKeyVerificationStrategy:
+        approvedHostKeys: "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+
+unclassified:
+  location:
+    url: "http://192.168.56.10:8081/"
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          # Deploy key of the matinee repository (write access: Phase 3 commits image tags).
+          - basicSSHUserPrivateKey:
+              scope: GLOBAL
+              id: github-deploy-key
+              username: git
+              description: "GitHub deploy key of fahimS19/matinee"
+              privateKeySource:
+                directEntry:
+                  privateKey: "${readFile:/run/secrets/git-deploy-key}"
+          # Access key of IAM user trainee-30246-matinee-user-ci: ECR push/pull only (ADR-049).
+          - string:
+              scope: GLOBAL
+              id: aws-access-key-id
+              description: "trainee-30246-matinee-user-ci access key id"
+              secret: "${readFile:/run/secrets/aws-access-key-id}"
+          - string:
+              scope: GLOBAL
+              id: aws-secret-access-key
+              description: "trainee-30246-matinee-user-ci secret access key"
+              secret: "${readFile:/run/secrets/aws-secret-access-key}"
+
+# Jobs are defined here and their steps live in ci/pipelines/ in the repo.
+# queue() starts each job once at every Jenkins start: the build job only
+# pushes images that are missing, and the pull-secret job renews the token.
+jobs:
+  - script: |
+      ['build-all-images': 'ci/pipelines/build-all.Jenkinsfile',
+       'refresh-ecr-pull-secret': 'ci/pipelines/ecr-pull-secret.Jenkinsfile'].each { jobName, jenkinsfile ->
+        pipelineJob(jobName) {
+          description('Defined in ci/jenkins/casc.yaml; steps in ' + jenkinsfile)
+          definition {
+            cpsScm {
+              scm {
+                git {
+                  remote {
+                    url('git@github.com:fahimS19/matinee.git')
+                    credentials('github-deploy-key')
+                  }
+                  branch('*/main')
+                }
+              }
+              scriptPath(jenkinsfile)
+              lightweight(true)
+            }
+          }
+        }
+        queue(jobName)
+      }

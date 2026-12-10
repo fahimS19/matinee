@@ -1,0 +1,8 @@
+# Jenkins plugins, pinned. Dependencies are resolved by jenkins-plugin-cli at
+# image build time; the full resolved list is frozen below once it is known.
+configuration-as-code:2158.v19094c26f825
+job-dsl:3759.v91c1108cc4dd
+workflow-aggregator:608.v67378e9d3db_1
+git:5.11.1
+credentials-binding:728.v902a_273b_8947
+timestamper:1.32

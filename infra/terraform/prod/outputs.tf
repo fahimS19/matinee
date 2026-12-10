@@ -31,3 +31,8 @@ output "ecr_repository_urls" {
   description = "Push/pull URLs of the ECR repositories, by component."
   value       = { for k, r in aws_ecr_repository.app : k => r.repository_url }
 }
+
+output "ci_user_name" {
+  description = "IAM user whose access key Jenkins uses to push images (ADR-049). The key is made by hand, not here."
+  value       = aws_iam_user.ci.name
+}
