@@ -1,0 +1,144 @@
+# DEV application Applications (wave 2: after the data stores are Healthy).
+# One Application per component, each pointing at its DEV overlay, so each can
+# be synced, rolled back and watched on its own. Image tags change only in the
+# overlays (Jenkins from Phase 3).
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: frontend
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:fahimS19/matinee.git
+    targetRevision: main
+    path: deploy/apps/frontend/overlays/dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: matinee
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: user-svc
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:fahimS19/matinee.git
+    targetRevision: main
+    path: deploy/apps/user-svc/overlays/dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: matinee
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: catalog-svc
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:fahimS19/matinee.git
+    targetRevision: main
+    path: deploy/apps/catalog-svc/overlays/dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: matinee
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: booking-svc
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:fahimS19/matinee.git
+    targetRevision: main
+    path: deploy/apps/booking-svc/overlays/dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: matinee
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: payment-svc
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:fahimS19/matinee.git
+    targetRevision: main
+    path: deploy/apps/payment-svc/overlays/dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: matinee
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: notification-svc
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:fahimS19/matinee.git
+    targetRevision: main
+    path: deploy/apps/notification-svc/overlays/dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: matinee
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: data-generator
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:fahimS19/matinee.git
+    targetRevision: main
+    path: deploy/apps/data-generator/overlays/dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: matinee
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }

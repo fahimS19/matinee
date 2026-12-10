@@ -1,0 +1,189 @@
+# DEV platform Applications, children of "root" (infra/bootstrap/install-argocd.sh).
+# Each Application tells Argo CD: this folder (or Helm chart) belongs in this
+# namespace; keep the cluster equal to it (auto-sync, self-heal, prune).
+#
+# Sync waves: the root app creates the lowest wave first and waits until those
+# Applications are Healthy before the next one:
+#   -3 controllers (Sealed Secrets, Argo Rollouts)   -2 namespace + Gateway
+#   -1 secrets   0 data stores   1 Mailpit, Argo CD route   2 our services (apps.yaml)
+# "retry" makes Argo CD try a failed sync again with growing pauses (up to
+# ~25 min), e.g. while a CRD or a database is still coming up.
+---
+# Sealed Secrets controller (ADR-020, ADR-052): turns the SealedSecrets in Git
+# into Secrets with the key install-argocd.sh loaded into kube-system.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: sealed-secrets
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+spec:
+  project: default
+  source:
+    repoURL: https://bitnami.github.io/sealed-secrets
+    chart: sealed-secrets
+    targetRevision: 2.22.0 # controller 0.41.2
+    helm:
+      releaseName: sealed-secrets
+      valuesObject:
+        # The name and namespace kubeseal looks for by default.
+        fullnameOverride: sealed-secrets-controller
+        image:
+          tag: "0.41.2@sha256:e63ec6ec2b12a471bf781081bd370a93ca7b7b3999e5b9243341379aeb801d0b"
+        # Never make a new key by itself: the one key comes from the laptop,
+        # so a rebuilt VM can still open the secrets in Git.
+        keyrenewperiod: "0"
+        resources:
+          requests: { cpu: 10m, memory: 32Mi }
+          limits: { cpu: 200m, memory: 96Mi }
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
+---
+# Argo Rollouts controller (ADR-017): runs our Rollouts. Canary analysis and
+# the Gateway API traffic plugin come in Phase 3.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argo-rollouts
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:fahimS19/matinee.git
+    targetRevision: main
+    path: deploy/platform/argo-rollouts # release manifest v1.10.2, image by digest
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argo-rollouts
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    # The CRDs are too large for a client-side apply.
+    syncOptions: [ServerSideApply=true]
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: namespaces
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:fahimS19/matinee.git
+    targetRevision: main
+    path: deploy/platform/namespaces/dev
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gateway
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:fahimS19/matinee.git
+    targetRevision: main
+    path: deploy/platform/gateway/dev
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
+---
+# The SealedSecrets of namespaces data and matinee (scripts/seal-dev-secrets.sh).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: secrets
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:fahimS19/matinee.git
+    targetRevision: main
+    path: deploy/platform/secrets/dev
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
+---
+# PostgreSQL, MongoDB, Redis, RabbitMQ + the definitions import Job (ADR-047).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: data
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:fahimS19/matinee.git
+    targetRevision: main
+    path: deploy/platform/data
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: data
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: mailpit
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:fahimS19/matinee.git
+    targetRevision: main
+    path: deploy/platform/mailpit
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: matinee
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
+---
+# http://argocd.matinee.local (DEV only; PROD's Argo CD is not public).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argocd-route
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:fahimS19/matinee.git
+    targetRevision: main
+    path: deploy/platform/argocd-route
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }

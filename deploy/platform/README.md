@@ -30,7 +30,9 @@ Every pod runs as the image's own non-root user, with a read-only root filesyste
 
 The init files run **only on an empty volume** (first start). Changing a password later needs an `ALTER ROLE` / `db.changeUserPassword` by hand, or deleting the PVC (data lost).
 
-## Secrets (DEV, until Sealed Secrets — #661154)
+## Secrets (DEV)
+
+Since #661154 the DEV Secrets are SealedSecrets in `secrets/dev/` (ADR-020, ADR-052). After changing `.env` or `keys/`, run `scripts/seal-dev-secrets.sh` in Git Bash and commit the two files; Argo CD syncs them and the Sealed Secrets controller turns them into the Secrets below. The commands below are how the Secrets were made by hand before (#661146), kept for a cluster without Argo CD.
 
 The passwords are the ones in the git-ignored `.env` that `scripts/new-local-secrets.ps1` made for compose. Load them in PowerShell from the repository root, then create one Secret per store. The values never appear in a file or in the shell history (only the variable names do). Safe to run again (`apply` updates).
 
