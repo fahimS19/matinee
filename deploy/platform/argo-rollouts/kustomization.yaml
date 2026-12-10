@@ -1,0 +1,14 @@
+# Argo Rollouts controller and CRDs (ARCHITECTURE.md §3.1): the project's own
+# release manifest for v1.10.2, with the image pinned by digest and requests/limits
+# added. Apply with --server-side: the CRDs are too large for a client-side apply.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: argo-rollouts
+resources:
+  - namespace.yaml
+  - https://github.com/argoproj/argo-rollouts/releases/download/v1.10.2/install.yaml
+images:
+  - name: quay.io/argoproj/argo-rollouts
+    newTag: v1.10.2@sha256:2a395642ea411ae7b09274a560c3934b16134dfe36f5ffaaa6054c8a21a2eecf
+patches:
+  - path: controller-resources.yaml

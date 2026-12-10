@@ -1,0 +1,11 @@
+# Settings of catalog-svc that are not secret (ARCHITECTURE.md §2.2). Passwords come
+# from Secrets in rollout.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: catalog-svc-config
+  labels:
+    app.kubernetes.io/name: catalog-svc
+    app.kubernetes.io/component: api
+data:
+  LOG_LEVEL: "info"

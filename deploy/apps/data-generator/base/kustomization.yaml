@@ -1,0 +1,9 @@
+# data-generator CronJob (tools/data-generator), the same in every environment.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: matinee
+resources:
+  - configmap.yaml
+  - cronjob.yaml

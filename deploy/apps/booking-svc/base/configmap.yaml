@@ -1,0 +1,14 @@
+# Settings of booking-svc that are not secret (ARCHITECTURE.md §2.2). Passwords come
+# from Secrets in rollout.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: booking-svc-config
+  labels:
+    app.kubernetes.io/name: booking-svc
+    app.kubernetes.io/component: api
+data:
+  LOG_LEVEL: "info"
+  CATALOG_URL: "http://catalog-svc:8080"
+  PAYMENT_URL: "http://payment-svc:8080"
+  JWT_PUBLIC_KEY_FILE: "/run/secrets/jwt-public/jwt-public.pem"

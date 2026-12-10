@@ -2,7 +2,8 @@
 // Tag = first 7 characters of the last commit that changed the component's
 // folder. A component nobody touched keeps its tag, the tag already exists in
 // ECR (tags are IMMUTABLE), and the build skips it. So a docs-only commit
-// pushes nothing. The full Phase 3 pipeline (lint, tests, scans, promotion)
+// pushes nothing. Jenkins polls GitHub every 5 minutes (trigger in
+// ci/jenkins/casc.yaml). The full Phase 3 pipeline (lint, tests, scans, promotion)
 // replaces this job.
 
 // component name (= ECR repository suffix) : folder with its Dockerfile
@@ -23,9 +24,6 @@ pipeline {
     disableConcurrentBuilds()
     buildDiscarder(logRotator(numToKeepStr: '20'))
     timeout(time: 60, unit: 'MINUTES')
-  }
-  triggers {
-    pollSCM('H/5 * * * *') // GitHub cannot reach the laptop, so Jenkins asks
   }
   environment {
     AWS_REGION = 'us-east-1'

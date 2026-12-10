@@ -1,0 +1,29 @@
+# PROD: adds the HTTPS listener with the self-signed certificate that
+# install-k3s.sh puts in Secret platform/matinee-tls (ADR-027). Port 8443 is
+# Traefik's "websecure" entrypoint (node port 443). Plain HTTP is redirected to
+# HTTPS by Traefik itself (HelmChartConfig in install-k3s.sh).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base
+patches:
+  - target:
+      kind: Gateway
+      name: matinee-gateway
+    patch: |-
+      - op: add
+        path: /spec/listeners/-
+        value:
+          name: https
+          protocol: HTTPS
+          port: 8443
+          tls:
+            mode: Terminate
+            certificateRefs:
+              - name: matinee-tls
+          allowedRoutes:
+            namespaces:
+              from: Selector
+              selector:
+                matchLabels:
+                  matinee.io/gateway-access: "true"

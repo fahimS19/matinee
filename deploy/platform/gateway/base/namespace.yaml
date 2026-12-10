@@ -1,0 +1,10 @@
+# PROD's install-k3s.sh creates this namespace first (it puts the TLS Secret
+# matinee-tls in it); applying it again only adds the labels.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: platform
+  labels:
+    app.kubernetes.io/part-of: matinee
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/warn-version: latest

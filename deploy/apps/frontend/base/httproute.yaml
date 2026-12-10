@@ -1,0 +1,27 @@
+# / → frontend through matinee-gateway (ADR-034). No host name: the
+# same route works for http://matinee.local (DEV) and https://<public-ip>/
+# (PROD). Weights: all traffic on the stable Service until Phase 3, when Argo
+# Rollouts moves them during a canary.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: frontend
+  labels:
+    app.kubernetes.io/name: frontend
+    app.kubernetes.io/component: frontend
+spec:
+  parentRefs:
+    - name: matinee-gateway
+      namespace: platform
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: frontend
+          port: 8080
+          weight: 100
+        - name: frontend-canary
+          port: 8080
+          weight: 0

@@ -1,6 +1,6 @@
 // Renews the image pull Secret "ecr-pull" in DEV's namespace matinee (#661152).
-// An ECR login token is valid for 12 hours, so this runs every 6 hours and at
-// every Jenkins start. PROD needs no Secret: its kubelet gets ECR tokens from
+// An ECR login token is valid for 12 hours, so this runs every 6 hours (trigger in
+// ci/jenkins/casc.yaml) and at every "vagrant provision" of Jenkins. PROD needs no Secret: its kubelet gets ECR tokens from
 // the instance role (ARCHITECTURE.md §3).
 //
 // kubectl uses the kubeconfig of ServiceAccount jenkins-ecr-pull, which may
@@ -13,9 +13,6 @@ pipeline {
     disableConcurrentBuilds()
     buildDiscarder(logRotator(numToKeepStr: '10'))
     timeout(time: 10, unit: 'MINUTES')
-  }
-  triggers {
-    cron('H */6 * * *')
   }
   environment {
     AWS_REGION = 'us-east-1'

@@ -1,10 +1,14 @@
 # deploy/platform
 
-Cluster-wide pieces that are not one of our services. So far: the data stores of namespace `data` (ADR-013, ADR-047). The gateway, secrets controllers, monitoring values and network policies follow in later tasks.
+Cluster-wide pieces that are not one of our services: namespaces, the gateway, Argo Rollouts, Mailpit (DEV) and the data stores of namespace `data` (ADR-013, ADR-047). Secrets controllers, monitoring values and network policies follow in later tasks.
 
 | Folder | What |
 |---|---|
-| `data/` | namespace `data` + kustomization that pulls in the four stores below |
+| `namespaces/` | `base`: namespaces `matinee` (gateway access label, PSS warn restricted) and `data`; `dev`: + default ServiceAccount of `matinee` with `imagePullSecrets: ecr-pull`; `prod`: base only |
+| `gateway/` | `matinee-gateway` in namespace `platform`: `base` listener http; `prod` adds https with `matinee-tls` |
+| `argo-rollouts/` | Argo Rollouts v1.10.2 release manifest, image pinned by digest, requests/limits; apply with `--server-side` (CRDs too large for client-side) |
+| `mailpit/` | DEV only: Mailpit (SMTP 1025, UI 8025) in namespace `matinee` + HTTPRoute `mailpit.matinee.local` |
+| `data/` | kustomization that pulls in the four stores below (the namespace is in `namespaces/`) |
 | `postgres/` | StatefulSet + headless Service; `init-databases.sh` (databases and logins, also used by compose) |
 | `mongo/` | StatefulSet + headless Service; `init-catalog-user.js` (catalog_svc login, also used by compose) |
 | `redis/` | StatefulSet + headless Service; no volume (holds are temporary, ADR-007) |
@@ -33,7 +37,7 @@ The passwords are the ones in the git-ignored `.env` that `scripts/new-local-sec
 ```powershell
 $env:KUBECONFIG = "$HOME\.kube\matinee-dev.yaml"
 $e = @{}; Get-Content .env | Where-Object { $_ -match '^[A-Z_]+=' } | ForEach-Object { $k, $v = $_ -split '=', 2; $e[$k] = $v }
-kubectl apply -f deploy/platform/data/namespace.yaml
+kubectl apply -k deploy/platform/namespaces/dev
 
 kubectl -n data create secret generic postgres-passwords --dry-run=client -o yaml `
   --from-literal=POSTGRES_PASSWORD=$($e.POSTGRES_PASSWORD) `
@@ -50,7 +54,7 @@ kubectl -n data create secret generic rabbitmq-password --dry-run=client -o yaml
   --from-literal=RABBITMQ_PASSWORD=$($e.RABBITMQ_PASSWORD) | kubectl apply -f -
 ```
 
-The Secret names and keys stay the same when #661154 replaces these commands with sealed secrets in Git; the application namespaces get their own copies with their services (#661153).
+The Secret names and keys stay the same when #661154 replaces these commands with sealed secrets in Git. Namespace `matinee` has its own copies (one Secret per service login, plus `redis-password`, `rabbitmq-password`, `jwt-private-key`, `jwt-public-key`; see ARCHITECTURE.md §3.1).
 
 ## Apply
 

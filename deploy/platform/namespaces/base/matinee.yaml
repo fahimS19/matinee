@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: matinee
+  labels:
+    app.kubernetes.io/part-of: matinee
+    # HTTPRoutes in this namespace may attach to matinee-gateway (ADR-034).
+    matinee.io/gateway-access: "true"
+    # Warn (not yet refuse) on what the "restricted" Pod Security Standard
+    # forbids; enforcement comes with the Phase 4 hardening (as in "data").
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/warn-version: latest

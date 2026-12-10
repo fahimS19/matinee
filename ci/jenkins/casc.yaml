@@ -59,14 +59,30 @@ credentials:
               secret: "${readFile:/run/secrets/aws-secret-access-key}"
 
 # Jobs are defined here and their steps live in ci/pipelines/ in the repo.
-# queue() starts each job once at every Jenkins start: the build job only
-# pushes images that are missing, and the pull-secret job renews the token.
+# The triggers are set here, not in the Jenkinsfiles: this script rewrites the
+# job at every start, which would drop triggers a Jenkinsfile had added.
+# Each job: [Jenkinsfile, trigger type, schedule]. pollSCM asks GitHub for new
+# commits (GitHub cannot reach the laptop); cron renews the 12-hour ECR token.
+# The first build is started by install-jenkins.sh: builds queued from here
+# are dropped when Jenkins loads its queue at start-up.
 jobs:
   - script: |
-      ['build-all-images': 'ci/pipelines/build-all.Jenkinsfile',
-       'refresh-ecr-pull-secret': 'ci/pipelines/ecr-pull-secret.Jenkinsfile'].each { jobName, jenkinsfile ->
+      ['build-all-images': ['ci/pipelines/build-all.Jenkinsfile', 'pollSCM', 'H/5 * * * *'],
+       'refresh-ecr-pull-secret': ['ci/pipelines/ecr-pull-secret.Jenkinsfile', 'cron', 'H */6 * * *']].each { jobName, job ->
+        def (jenkinsfile, triggerType, schedule) = job
         pipelineJob(jobName) {
           description('Defined in ci/jenkins/casc.yaml; steps in ' + jenkinsfile)
+          properties {
+            pipelineTriggers {
+              triggers {
+                if (triggerType == 'pollSCM') {
+                  pollSCM { scmpoll_spec(schedule) }
+                } else {
+                  cron { spec(schedule) }
+                }
+              }
+            }
+          }
           definition {
             cpsScm {
               scm {
@@ -83,5 +99,4 @@ jobs:
             }
           }
         }
-        queue(jobName)
       }

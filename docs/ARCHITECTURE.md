@@ -294,9 +294,9 @@ k3s settings (both): bundled Traefik and ServiceLB kept (Traefik binds 80/443 on
 | Traefik `HelmChartConfig`       | written by `install-k3s.sh` to the k3s manifests folder | Gateway API provider on; chart's default Gateway off; PROD: `web` → `websecure` redirect                                                                                                                |
 | Gateway API CRDs (`v1.6.3`)     | installed by `install-k3s.sh` (not shipped with k3s)    | standard channel: `GatewayClass`, `Gateway`, `HTTPRoute`, `GRPCRoute`, `ReferenceGrant`, `BackendTLSPolicy`, `ListenerSet`, `TCPRoute`, `TLSRoute`, `UDPRoute`                                         |
 | `GatewayClass` `traefik`        | created by the Traefik chart                            | controller `traefik.io/gateway-controller`                                                                                                                                                              |
-| `Gateway` `matinee-gateway`     | `deploy/platform/gateway/`, namespace `platform`        | DEV: listener `http` (port 8000). PROD: `http` (8000) + `https` (8443, TLS terminate, Secret `matinee-tls`). Routes allowed from namespaces labelled `matinee.io/gateway-access: "true"`                |
+| `Gateway` `matinee-gateway`     | `deploy/platform/gateway/{base,dev,prod}`, namespace `platform` | DEV: listener `http` (port 8000). PROD: `http` (8000) + `https` (8443, TLS terminate, Secret `matinee-tls`). Routes allowed from namespaces labelled `matinee.io/gateway-access: "true"`                |
 | `HTTPRoute` per exposed service | `deploy/apps/<service>/base/httproute.yaml`             | `/` → frontend, `/api/users` → user-svc, `/api/catalog` → catalog-svc, `/api/booking` → booking-svc; `PathPrefix`, no rewrite; backendRefs = stable + canary Service (weights managed by Argo Rollouts) |
-| Admin `HTTPRoute`s (DEV only)   | `deploy/platform/gateway/dev/`                          | hosts `argocd.matinee.local`, `prometheus.matinee.local`, `mailpit.matinee.local`                                                                                                                         |
+| Admin `HTTPRoute`s (DEV only)   | next to the tool they expose: `deploy/platform/mailpit/`, `deploy/platform/argocd-route/` (Prometheus later) | hosts `argocd.matinee.local`, `prometheus.matinee.local`, `mailpit.matinee.local`                                                                                                                         |
 
 Listener ports 8000/8443 are Traefik's entrypoint ports inside the pod; ServiceLB publishes them on the node as 80/443. `payment-svc` and `notification-svc` have no `HTTPRoute`.
 
@@ -308,11 +308,13 @@ Listener ports 8000/8443 are Traefik's entrypoint ports inside the pod; ServiceL
 | `data`          | PostgreSQL, MongoDB, Redis, RabbitMQ (own StatefulSets, official images, ADR-013/047), RabbitMQ definitions import Job, backup CronJobs |
 | `monitoring`    | Prometheus, Alertmanager, node-exporter, kube-state-metrics, Fluent Bit (PROD). Grafana is not in the cluster (ADR-044)  |
 | `argocd`        | Argo CD (no Dex, no notifications controller, no ApplicationSet controller)                                              |
-| `argo-rollouts` | Argo Rollouts controller                                                                                                 |
-| `platform`      | `matinee-gateway` Gateway (+ `matinee-tls` in PROD), External Secrets Operator (PROD), Sealed Secrets controller (DEV)   |
-| `kube-system`   | k3s defaults (Traefik as Gateway API controller, CoreDNS, metrics-server, local-path)                                    |
+| `argo-rollouts` | Argo Rollouts controller v1.10.2 (`deploy/platform/argo-rollouts`: the project's release manifest, image by digest, requests/limits added) |
+| `platform`      | `matinee-gateway` Gateway (+ `matinee-tls` in PROD), External Secrets Operator (PROD)                                    |
+| `kube-system`   | k3s defaults (Traefik as Gateway API controller, CoreDNS, metrics-server, local-path); Sealed Secrets controller (DEV)    |
 
-Workload rules: every container has CPU/memory requests and limits, liveness + readiness probes, `runAsNonRoot`, read-only root FS, dropped capabilities; namespace Pod Security Standard `restricted` for `matinee`. booking-svc and catalog-svc run 2 replicas with a PodDisruptionBudget and an HPA (CPU). Business services deploy as Argo Rollouts `Rollout` objects with a stable and a canary `Service` each (`<service>` and `<service>-canary`).
+Workload rules: every container has CPU/memory requests and limits, liveness + readiness probes, `runAsNonRoot`, read-only root FS, dropped capabilities; namespace Pod Security Standard `restricted` for `matinee`. In PROD booking-svc and catalog-svc run 2 replicas with a PodDisruptionBudget (`minAvailable: 1`); an HPA (CPU) follows with the Phase 3 load test. Business services deploy as Argo Rollouts `Rollout` objects (canary 20 % → 50 % → 100 %, 30 s pauses; analysis and HTTPRoute weights in Phase 3). The four services behind the gateway have a stable and a canary `Service` (`<service>` and `<service>-canary`); payment-svc and notification-svc only consume queues, so their canary is by replica count with one `Service`.
+
+Namespaces come from `deploy/platform/namespaces/{base,dev,prod}`: `matinee` (labels `matinee.io/gateway-access: "true"`, PSS warn `restricted`) and `data`. In DEV the `default` ServiceAccount of `matinee` carries `imagePullSecrets: ecr-pull` (renewed by Jenkins, #661152); PROD pulls with the instance role. Every Secret the apps read has the same name and keys in DEV and PROD (`user-svc-db`, `catalog-svc-db`, `booking-svc-db`, `payment-svc-db`, `redis-password`, `rabbitmq-password`, `jwt-private-key`, `jwt-public-key`). DEV only: Mailpit (`deploy/platform/mailpit`, SMTP 1025) receives notification-svc's e-tickets. The catalog seed runs as a Job at every sync and nightly (00:10 Asia/Dhaka) as a CronJob, because it covers the next 8 days only.
 
 Labels: `app.kubernetes.io/name`, `app.kubernetes.io/part-of: matinee`, `app.kubernetes.io/component` (`frontend` / `api` / `worker` / `database` / `queue` / `cache` / `job`), `app.kubernetes.io/version` (image tag).
 
@@ -553,9 +555,13 @@ matinee/
 │   ├── export/                daily export job
 │   └── databricks/            Asset Bundle
 ├── deploy/
-│   ├── apps/<service>/{base,overlays/{dev,prod}}/   base: Rollout, Services, HTTPRoute, …
+│   ├── apps/<service>/{base,overlays/{dev,prod}}/   base: Rollout, Services, ConfigMap, HTTPRoute; image tag per overlay
 │   ├── platform/              gateway, data stores, monitoring values, secrets, rollouts, network policies (README.md)
-│   │   ├── data/              namespace `data` + kustomization pulling in the four stores (ADR-047)
+│   │   ├── namespaces/        `matinee` and `data` (base); DEV adds the ECR pull Secret to the default ServiceAccount
+│   │   ├── gateway/           `matinee-gateway` (base: http; prod: + https)
+│   │   ├── argo-rollouts/     Argo Rollouts v1.10.2 release manifest + pinned image + limits
+│   │   ├── mailpit/           DEV mail catcher + its HTTPRoute
+│   │   ├── data/              kustomization pulling in the four stores (ADR-047)
 │   │   ├── postgres/          StatefulSet, Service; init-databases.sh (databases + logins; compose and Kubernetes)
 │   │   ├── mongo/             StatefulSet, Service; init-catalog-user.js (catalog_svc login)
 │   │   ├── redis/             StatefulSet, Service (no volume)

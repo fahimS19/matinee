@@ -1,0 +1,25 @@
+# matinee-gateway: Traefik (GatewayClass "traefik", created by k3s's Traefik
+# chart) receives all customer traffic and hands it to the HTTPRoutes.
+# Port 8000 is Traefik's "web" entrypoint inside its pod; ServiceLB publishes
+# it on the node as port 80 (ARCHITECTURE.md §3).
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: matinee-gateway
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: matinee-gateway
+    app.kubernetes.io/part-of: matinee
+spec:
+  gatewayClassName: traefik
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 8000
+      allowedRoutes:
+        namespaces:
+          # Only namespaces we label may attach routes.
+          from: Selector
+          selector:
+            matchLabels:
+              matinee.io/gateway-access: "true"

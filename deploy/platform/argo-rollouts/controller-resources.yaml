@@ -1,0 +1,14 @@
+# The release manifest sets no CPU/memory; every container here has both (§9).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: argo-rollouts
+spec:
+  template:
+    spec:
+      containers:
+        - name: argo-rollouts
+          imagePullPolicy: IfNotPresent
+          resources:
+            requests: { cpu: 25m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 192Mi, ephemeral-storage: 1Gi }

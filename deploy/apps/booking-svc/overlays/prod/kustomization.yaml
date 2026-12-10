@@ -1,0 +1,20 @@
+# booking-svc in PROD. Jenkins changes only newTag (Phase 3).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: matinee
+resources:
+  - ../../base
+  - pdb.yaml
+images:
+  - name: booking-svc
+    newName: 072262450408.dkr.ecr.us-east-1.amazonaws.com/trainee-30246-matinee-ecr-booking-svc
+    newTag: "6926343"
+patches:
+  # Two pods, so one can be replaced while the other serves (§3.1).
+  - target:
+      kind: Rollout
+      name: booking-svc
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 2

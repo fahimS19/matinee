@@ -1,0 +1,12 @@
+# Mailpit (DEV only): a fake mail server. notification-svc sends e-tickets to
+# it on SMTP port 1025; its web UI is at http://mailpit.matinee.local.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: matinee
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: matinee
+resources:
+  - deployment.yaml
+  - service.yaml
+  - httproute.yaml
