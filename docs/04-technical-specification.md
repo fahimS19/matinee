@@ -145,7 +145,7 @@ IAM user (boundary + 5 tags): `trainee-30246-matinee-user-ci`, used by Jenkins w
 | `monitoring` | Prometheus, Alertmanager, node-exporter, kube-state-metrics, Fluent Bit (PROD). No Grafana in the clusters (ADR-044) |
 | `argocd` | Argo CD (trimmed) |
 | `argo-rollouts` | Argo Rollouts controller |
-| `platform` | `matinee-gateway`, External Secrets (PROD) / Sealed Secrets (DEV) |
+| `platform` | `matinee-gateway`, External Secrets (PROD); the DEV Sealed Secrets controller runs in `kube-system` |
 
 - **Gateway (ADR-034):** Traefik bundled with k3s is the controller; routing is written with the Kubernetes Gateway API. One `Gateway` `matinee-gateway`; one `HTTPRoute` per public service (`/`, `/api/users`, `/api/catalog`, `/api/booking`). PROD adds an HTTPS listener with a self-signed certificate made at bootstrap and redirects HTTP → HTTPS (ADR-027).
 - **Workloads:** requests and limits, liveness and readiness probes, non-root, read-only root FS, capabilities dropped, Pod Security Standard `restricted` for `matinee`. booking-svc and catalog-svc run 2 replicas with a PodDisruptionBudget and an HPA.

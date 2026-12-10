@@ -43,4 +43,21 @@ Vagrant.configure("2") do |config|
       source: jenkins_secrets, destination: "/tmp/matinee-jenkins-secrets"
   end
   config.vm.provision "jenkins", type: "shell", path: "../../ci/jenkins/install-jenkins.sh"
+
+  # Argo CD (ADR-016, #661154): the same bootstrap as PROD. It needs the
+  # read-only deploy key and the Sealed Secrets key from %USERPROFILE%\.matinee
+  # (outside the repo, ADR-051/052); they are deleted from the VM afterwards.
+  matinee_dir = File.join(Dir.home, ".matinee")
+  if File.file?(File.join(matinee_dir, "deploy-key-argocd-dev")) &&
+     File.directory?(File.join(matinee_dir, "sealed-secrets"))
+    config.vm.provision "argocd-key", type: "file",
+      source: File.join(matinee_dir, "deploy-key-argocd-dev"), destination: "/tmp/matinee-argocd/deploy-key"
+    config.vm.provision "argocd-sealing", type: "file",
+      source: File.join(matinee_dir, "sealed-secrets"), destination: "/tmp/matinee-argocd/sealing"
+    config.vm.provision "argocd", type: "shell", path: "../bootstrap/install-argocd.sh",
+      env: { "MATINEE_ENV" => "dev",
+             "REPO_KEY_FILE" => "/tmp/matinee-argocd/deploy-key",
+             "SEALING_KEY_DIR" => "/tmp/matinee-argocd/sealing" }
+    config.vm.provision "argocd-cleanup", type: "shell", inline: "rm -rf /tmp/matinee-argocd"
+  end
 end

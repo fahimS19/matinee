@@ -55,3 +55,4 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 049 | [Design changes forced by the role boundary](0049-design-changes-forced-by-the-role-boundary-proposed.md) | Accepted |
 | 050 | [PROD server: pinned AMI, first-boot user-data, encrypted volumes](0050-prod-server-pinned-ami-first-boot-user-data-encrypted-volumes.md) | Accepted |
 | 051 | [Credentials for Jenkins and Argo CD](0051-credentials-for-jenkins-and-argo-cd.md) | Accepted |
+| 052 | [Sealed Secrets: the project's own chart and image, with a DEV key kept on the laptop](0052-sealed-secrets-with-a-dev-key-kept-on-the-laptop.md) | Accepted |

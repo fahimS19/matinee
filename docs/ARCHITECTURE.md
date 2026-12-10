@@ -307,10 +307,10 @@ Listener ports 8000/8443 are Traefik's entrypoint ports inside the pod; ServiceL
 | `matinee`       | frontend, user-svc, catalog-svc, booking-svc, payment-svc, notification-svc, data-generator CronJob, data-export CronJob |
 | `data`          | PostgreSQL, MongoDB, Redis, RabbitMQ (own StatefulSets, official images, ADR-013/047), RabbitMQ definitions import Job, backup CronJobs |
 | `monitoring`    | Prometheus, Alertmanager, node-exporter, kube-state-metrics, Fluent Bit (PROD). Grafana is not in the cluster (ADR-044)  |
-| `argocd`        | Argo CD (no Dex, no notifications controller, no ApplicationSet controller)                                              |
+| `argocd`        | Argo CD v3.6.4, chart 10.20.6 (no Dex, no notifications controller, no ApplicationSet controller); installed by `infra/bootstrap/install-argocd.sh` |
 | `argo-rollouts` | Argo Rollouts controller v1.10.2 (`deploy/platform/argo-rollouts`: the project's release manifest, image by digest, requests/limits added) |
 | `platform`      | `matinee-gateway` Gateway (+ `matinee-tls` in PROD), External Secrets Operator (PROD)                                    |
-| `kube-system`   | k3s defaults (Traefik as Gateway API controller, CoreDNS, metrics-server, local-path); Sealed Secrets controller (DEV)    |
+| `kube-system`   | k3s defaults (Traefik as Gateway API controller, CoreDNS, metrics-server, local-path); Sealed Secrets controller 0.41.2 (DEV, chart 2.22.0, ADR-052) |
 
 Workload rules: every container has CPU/memory requests and limits, liveness + readiness probes, `runAsNonRoot`, read-only root FS, dropped capabilities; namespace Pod Security Standard `restricted` for `matinee`. In PROD booking-svc and catalog-svc run 2 replicas with a PodDisruptionBudget (`minAvailable: 1`); an HPA (CPU) follows with the Phase 3 load test. Business services deploy as Argo Rollouts `Rollout` objects (canary 20 % → 50 % → 100 %, 30 s pauses; analysis and HTTPRoute weights in Phase 3). The four services behind the gateway have a stable and a canary `Service` (`<service>` and `<service>-canary`); payment-svc and notification-svc only consume queues, so their canary is by replica count with one `Service`.
 
@@ -318,7 +318,7 @@ Namespaces come from `deploy/platform/namespaces/{base,dev,prod}`: `matinee` (la
 
 Labels: `app.kubernetes.io/name`, `app.kubernetes.io/part-of: matinee`, `app.kubernetes.io/component` (`frontend` / `api` / `worker` / `database` / `queue` / `cache` / `job`), `app.kubernetes.io/version` (image tag).
 
-Data stores (ADR-047, details in `deploy/platform/README.md`): applied with `kubectl apply -k deploy/platform/data` (Argo CD later). One StatefulSet (1 replica) and one headless Service each, so clients use `<store>.data.svc.cluster.local`. Volumes on k3s `local-path`; Secrets keep the `.env` key names.
+Data stores (ADR-047, details in `deploy/platform/README.md`): synced by Argo CD (Application `data`, wave 0). One StatefulSet (1 replica) and one headless Service each, so clients use `<store>.data.svc.cluster.local`. Volumes on k3s `local-path`; Secrets keep the `.env` key names.
 
 | Store | Address | Volume | Memory req / limit | Secret (keys) |
 |---|---|---|---|---|
@@ -327,7 +327,9 @@ Data stores (ADR-047, details in `deploy/platform/README.md`): applied with `kub
 | Redis `redis:8.12.0-alpine3.23` | `redis.data.svc.cluster.local:6379` | none (ADR-007) | 32 / 64 MiB | `redis-password` (`REDIS_PASSWORD`) |
 | RabbitMQ `rabbitmq:4.4.1-management-alpine` | `rabbitmq.data.svc.cluster.local:5672` (AMQP), `:15672` (API/UI) | 1Gi | 128 / 256 MiB | `rabbitmq-password` (`RABBITMQ_PASSWORD`; login `matinee`) |
 
-Until Sealed Secrets (#661154) the DEV Secrets are created with `kubectl` from the git-ignored `.env`. The Job `rabbitmq-import-definitions` imports `definitions.json` once the broker answers (ADR-043); ordering it before booking-svc comes with Argo CD sync waves.
+DEV Secrets are SealedSecrets in `deploy/platform/secrets/dev/`, written by `scripts/seal-dev-secrets.sh` from the git-ignored `.env` and `keys/` (ADR-020, ADR-052). The Job `rabbitmq-import-definitions` imports `definitions.json` once the broker answers (ADR-043); sync waves put it before the services.
+
+**GitOps bootstrap (ADR-016, ADR-051).** `infra/bootstrap/install-argocd.sh` (DEV: Vagrant provisioner `argocd`; PROD: first boot) loads the DEV Sealed Secrets key into `kube-system`, stores the read-only deploy key as repository Secret `repo-matinee`, installs Argo CD through a k3s `HelmChart`, and creates the root Application `root` → `deploy/argocd/<env>/`. The root holds one child Application per component, ordered by sync waves: -3 Sealed Secrets, Argo Rollouts; -2 namespaces, gateway; -1 secrets; 0 data; 1 Mailpit, Argo CD route; 2 the seven app overlays. A health check on Applications makes each wave wait until the previous one is Healthy. Every child: auto-sync, self-heal, prune, retry with backoff. Argo CD compares with a server-side diff. DEV UI: http://argocd.matinee.local (user `admin`, password in Secret `argocd-initial-admin-secret`).
 
 ### 3.2 PROD on AWS
 
@@ -416,7 +418,7 @@ Rules:
 - Jenkins only builds a service when `services/<service>/**` changed; commits touching only `deploy/` trigger no build (no loop).
 - Jenkins never runs `kubectl` against PROD; PROD only changes through Git.
 - Argo CD auto-sync with self-heal and prune on; manual cluster changes are reverted. Exception: `ignoreDifferences` on `HTTPRoute` backend weights, which Argo Rollouts owns during a canary.
-- App manifests: Kustomize `base` + `overlays/{dev,prod}`. Third-party components: Helm charts referenced by Argo CD Applications with values files in the repo.
+- App manifests: Kustomize `base` + `overlays/{dev,prod}`. Third-party components: pinned Helm charts with their values inside the Argo CD Application (Sealed Secrets), or a pinned release manifest through Kustomize (Argo Rollouts).
 - Jenkins itself is code: Configuration as Code (`casc.yaml`), jobs defined in the repo, run with Docker Compose on the VM. GitHub can't reach the laptop, so jobs poll SCM.
 
 ---
@@ -561,6 +563,8 @@ matinee/
 │   │   ├── gateway/           `matinee-gateway` (base: http; prod: + https)
 │   │   ├── argo-rollouts/     Argo Rollouts v1.10.2 release manifest + pinned image + limits
 │   │   ├── mailpit/           DEV mail catcher + its HTTPRoute
+│   │   ├── argocd-route/      DEV HTTPRoute argocd.matinee.local
+│   │   ├── secrets/dev/       SealedSecrets (scripts/seal-dev-secrets.sh)
 │   │   ├── data/              kustomization pulling in the four stores (ADR-047)
 │   │   ├── postgres/          StatefulSet, Service; init-databases.sh (databases + logins; compose and Kubernetes)
 │   │   ├── mongo/             StatefulSet, Service; init-catalog-user.js (catalog_svc login)
@@ -568,9 +572,9 @@ matinee/
 │   │   └── rabbitmq/          StatefulSet, Service, import Job; rabbitmq.conf, definitions.json, import-definitions.sh
 │   ├── grafana/               laptop Grafana: compose file, datasources (DEV, PROD), dashboards (ADR-044)
 │   ├── compose/               traefik-routes.yml (local gateway routes = the HTTPRoutes)
-│   └── argocd/{dev,prod}/     app-of-apps roots
+│   └── argocd/{dev,prod}/     child Applications of the root app (platform.yaml, apps.yaml)
 ├── infra/
-│   ├── bootstrap/             install-k3s.sh (shared DEV/PROD), Traefik HelmChartConfig
+│   ├── bootstrap/             install-k3s.sh, install-argocd.sh (shared DEV/PROD), Traefik HelmChartConfig
 │   ├── dev-vm/                Vagrantfile
 │   └── terraform/
 │       ├── state-bootstrap/   creates the state and data-raw buckets (local state)
