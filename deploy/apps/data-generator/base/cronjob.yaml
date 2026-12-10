@@ -1,0 +1,48 @@
+# Realistic traffic through the public API all working day (ADR-026), so
+# dashboards and canary analysis always have requests: 5 attempts every 30 min,
+# 09:00-17:30 Dhaka, Mon-Fri (~95 bookings a day; BUILD_PLAN open items).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: data-generator
+  labels:
+    app.kubernetes.io/name: data-generator
+    app.kubernetes.io/component: job
+spec:
+  schedule: "*/30 9-17 * * 1-5"
+  timeZone: Asia/Dhaka
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0 # a failed run is reported, not repeated (it is not idempotent)
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: data-generator
+            app.kubernetes.io/component: job
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: data-generator
+              image: data-generator
+              envFrom:
+                - configMapRef:
+                    name: data-generator-config
+              resources:
+                requests: { cpu: 10m, memory: 32Mi }
+                limits: { cpu: 200m, memory: 64Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]

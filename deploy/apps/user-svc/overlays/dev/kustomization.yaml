@@ -1,0 +1,10 @@
+# user-svc in DEV. Jenkins changes only newTag (Phase 3).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: matinee
+resources:
+  - ../../base
+images:
+  - name: user-svc
+    newName: 072262450408.dkr.ecr.us-east-1.amazonaws.com/trainee-30246-matinee-ecr-user-svc
+    newTag: "6926343"

@@ -1,0 +1,18 @@
+# Admin route (DEV only): http://mailpit.matinee.local (Windows hosts file).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: mailpit
+  labels:
+    app.kubernetes.io/name: mailpit
+    app.kubernetes.io/component: mail
+spec:
+  parentRefs:
+    - name: matinee-gateway
+      namespace: platform
+  hostnames:
+    - mailpit.matinee.local
+  rules:
+    - backendRefs:
+        - name: mailpit
+          port: 8025

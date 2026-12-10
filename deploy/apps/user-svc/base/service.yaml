@@ -1,0 +1,32 @@
+# Two Services over the same pods. Argo Rollouts points "user-svc" at the stable
+# version and "user-svc-canary" at the new one during a release; the HTTPRoute
+# sends traffic to both by weight (ARCHITECTURE.md §4, ADR-017).
+apiVersion: v1
+kind: Service
+metadata:
+  name: user-svc
+  labels:
+    app.kubernetes.io/name: user-svc
+    app.kubernetes.io/component: api
+spec:
+  selector:
+    app.kubernetes.io/name: user-svc
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: user-svc-canary
+  labels:
+    app.kubernetes.io/name: user-svc
+    app.kubernetes.io/component: api
+spec:
+  selector:
+    app.kubernetes.io/name: user-svc
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

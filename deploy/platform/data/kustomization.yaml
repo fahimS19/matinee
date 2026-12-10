@@ -1,13 +1,13 @@
-# The data stores of namespace "data" (ADR-013, ADR-047):
-#   kubectl apply -k deploy/platform/data
+# The data stores of namespace "data" (ADR-013, ADR-047). Argo CD applies it
+# (app "data"); the namespace itself is in deploy/platform/namespaces/base, so
+# the secrets can be created in it before the stores (sync waves).
 # Each store lives in its own folder next to the init files compose also uses,
 # because Kustomize reads files only from inside a kustomization's folder.
-# The Secrets are created outside Git (deploy/platform/README.md).
+# Their Secrets: DEV deploy/platform/secrets/dev (sealed), PROD External Secrets.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: data
 resources:
-  - namespace.yaml
   - ../postgres
   - ../mongo
   - ../redis

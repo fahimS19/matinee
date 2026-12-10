@@ -1,0 +1,10 @@
+# Keep one booking-svc pod running during voluntary disruptions (node drain).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: booking-svc
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: booking-svc

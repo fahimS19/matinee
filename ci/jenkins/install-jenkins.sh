@@ -77,12 +77,29 @@ echo "DOCKER_GID=$(getent group docker | cut -d: -f3)" > "$APP_DIR/.env"
 log "building and starting Jenkins (first time ~5 min)"
 docker compose --project-directory "$APP_DIR" up -d --build --quiet-pull
 
+up=false
 for _ in $(seq 1 60); do
   code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:8081/login" || true)
-  if [[ "$code" == 200 ]]; then
-    log "Jenkins is up: http://${NODE_IP}:8081 (user admin)"
-    exit 0
-  fi
+  if [[ "$code" == 200 ]]; then up=true; break; fi
   sleep 5
 done
-fail "Jenkins did not answer on port 8081 within 5 minutes (docker compose -f $APP_DIR/docker-compose.yml logs)"
+[[ "$up" == true ]] || fail "Jenkins did not answer on port 8081 within 5 minutes (docker compose -f $APP_DIR/docker-compose.yml logs)"
+
+# 5. Start both jobs once. Polling only compares against an earlier build, so
+#    the first build must be started, and the pull Secret is needed now, not in 6 h.
+#    Jenkins wants a CSRF crumb, tied to a session cookie, with every POST. The
+#    password goes to curl on stdin (-K -), so it never shows in a process list.
+jar=$(mktemp)
+trap 'rm -f "$jar"' EXIT
+jenkins_curl() { # $1 = URL path, rest = extra curl options
+  local path=$1; shift
+  printf 'user = "admin:%s"\n' "$(cat "$SECRETS_DIR/admin-password")" |
+    curl -fsS -K - -b "$jar" -c "$jar" "$@" "http://localhost:8081$path"
+}
+crumb=$(jenkins_curl /crumbIssuer/api/json | sed -n 's/.*"crumb":"\([^"]*\)".*/\1/p')
+[[ -n "$crumb" ]] || fail "could not get a CSRF crumb from Jenkins"
+for job in build-all-images refresh-ecr-pull-secret; do
+  jenkins_curl "/job/$job/build" -X POST -H "Jenkins-Crumb: $crumb" -o /dev/null
+  log "started job $job"
+done
+log "Jenkins is up: http://${NODE_IP}:8081 (user admin)"

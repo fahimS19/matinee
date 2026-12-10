@@ -1,0 +1,11 @@
+# Settings of payment-svc that are not secret (ARCHITECTURE.md §2.2). Passwords come
+# from Secrets in rollout.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: payment-svc-config
+  labels:
+    app.kubernetes.io/name: payment-svc
+    app.kubernetes.io/component: api
+data:
+  LOG_LEVEL: "info"

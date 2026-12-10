@@ -1,0 +1,80 @@
+# payment-svc: Mock payment with idempotency key (Python); internal only, no HTTPRoute.
+# A Rollout is Argo Rollouts' version of a Deployment: same pod template, plus
+# a release strategy. Until Phase 3 the canary has no traffic routing and no
+# metric analysis: each step only waits (ADR-017).
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: payment-svc
+  labels:
+    app.kubernetes.io/name: payment-svc
+    app.kubernetes.io/component: api
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: payment-svc
+  strategy:
+    canary:
+      steps:
+        - setWeight: 20
+        - pause: { duration: 30s }
+        - setWeight: 50
+        - pause: { duration: 30s }
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: payment-svc
+        app.kubernetes.io/component: api
+        app.kubernetes.io/part-of: matinee
+    spec:
+      automountServiceAccountToken: false # the app never calls the Kubernetes API
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001 # the image's own non-root user
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      # The app gets up to 20 s to finish in-flight requests after SIGTERM (§2.2).
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: payment-svc
+          image: payment-svc # replaced by the overlay: ECR repository + tag
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: payment-svc-config
+          # $(NAME) inside a value is filled in by Kubernetes from the variables
+          # listed before it, so the password never appears in this file.
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: payment-svc-db, key: PAYMENT_SVC_DB_PASSWORD }
+            - name: DATABASE_URL
+              value: "postgresql://payment_svc:$(DB_PASSWORD)@postgres.data.svc.cluster.local:5432/payments"
+          resources:
+            requests: { cpu: 25m, memory: 64Mi }
+            limits: { cpu: 300m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          # Liveness and readiness start only after the first /healthz answer
+          # (up to 2 min: the services retry their database for 30 s at start).
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 4
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 2
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3

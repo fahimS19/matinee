@@ -1,0 +1,16 @@
+# One Service over all pods: a release of notification-svc is a replica-based canary
+# (new and old pods share the traffic by count), ARCHITECTURE.md §4.
+apiVersion: v1
+kind: Service
+metadata:
+  name: notification-svc
+  labels:
+    app.kubernetes.io/name: notification-svc
+    app.kubernetes.io/component: worker
+spec:
+  selector:
+    app.kubernetes.io/name: notification-svc
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

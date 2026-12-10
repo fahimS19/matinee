@@ -1,0 +1,13 @@
+# catalog-svc, the same in every environment. Overlays set the image and the sizes.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: matinee
+resources:
+  - configmap.yaml
+  - service.yaml
+  - rollout.yaml
+  - httproute.yaml
+  - seed-job.yaml
+  - seed-cronjob.yaml

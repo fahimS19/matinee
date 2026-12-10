@@ -1,0 +1,9 @@
+# DEV: the namespace plus the image pull Secret on its default ServiceAccount,
+# so every pod in "matinee" can pull from ECR. Jenkins renews the Secret
+# "ecr-pull" every 6 h (ci/pipelines/ecr-pull-secret.Jenkinsfile). PROD needs
+# none: its kubelet gets ECR tokens from the instance role.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base
+  - default-serviceaccount.yaml

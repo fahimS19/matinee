@@ -1,0 +1,13 @@
+# Settings of user-svc that are not secret (ARCHITECTURE.md §2.2). Passwords come
+# from Secrets in rollout.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: user-svc-config
+  labels:
+    app.kubernetes.io/name: user-svc
+    app.kubernetes.io/component: api
+data:
+  LOG_LEVEL: "info"
+  JWT_PRIVATE_KEY_FILE: "/run/secrets/jwt-private/jwt-private.pem"
+  JWT_PUBLIC_KEY_FILE: "/run/secrets/jwt-public/jwt-public.pem"

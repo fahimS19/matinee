@@ -1,0 +1,6 @@
+# DEV admin route to the Argo CD UI (ARCHITECTURE.md §3: admin HTTPRoutes, DEV only).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: argocd
+resources:
+  - httproute.yaml

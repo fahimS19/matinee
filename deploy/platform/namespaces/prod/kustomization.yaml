@@ -1,0 +1,6 @@
+# PROD: the namespace only (no pull Secret: the kubelet gets ECR tokens from
+# the instance role through the ECR credential provider).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base

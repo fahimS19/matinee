@@ -1,0 +1,7 @@
+# The cluster's one Gateway (ADR-034). DEV and PROD add their own parts in
+# ../dev and ../prod.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - gateway.yaml

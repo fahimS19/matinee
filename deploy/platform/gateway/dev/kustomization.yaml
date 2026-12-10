@@ -1,0 +1,7 @@
+# DEV: the Gateway with its http listener only (http://matinee.local).
+# The admin HTTPRoutes (argocd.matinee.local, mailpit.matinee.local) live next
+# to what they expose.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base

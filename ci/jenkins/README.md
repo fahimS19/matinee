@@ -59,7 +59,7 @@ From `infra\dev-vm` on the laptop:
 | Check | `vagrant ssh -c "sudo docker compose --project-directory /opt/matinee/jenkins ps"` |
 | Logs | `vagrant ssh -c "sudo docker compose --project-directory /opt/matinee/jenkins logs --tail 100"` |
 
-Restarting the container (`docker compose restart`) keeps the configuration: JCasC applies `casc.yaml` again, and both jobs run once at start.
+Restarting the container (`docker compose restart`) keeps the configuration: JCasC applies `casc.yaml` again, so both jobs and their triggers come back. `install-jenkins.sh` starts both jobs once after every `vagrant provision`; after that `build-all-images` runs when polling finds a new commit on `main` (every 5 min) and `refresh-ecr-pull-secret` every 6 hours. Jobs queued from `casc.yaml` itself would be dropped, because Jenkins loads its saved queue after JCasC has run.
 
 ## Security notes
 

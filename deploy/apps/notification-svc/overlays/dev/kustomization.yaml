@@ -1,0 +1,22 @@
+# notification-svc in DEV. Jenkins changes only newTag (Phase 3).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: matinee
+resources:
+  - ../../base
+images:
+  - name: notification-svc
+    newName: 072262450408.dkr.ecr.us-east-1.amazonaws.com/trainee-30246-matinee-ecr-notification-svc
+    newTag: "6926343"
+patches:
+  # DEV sends the e-ticket to Mailpit; PROD has no SMTP_HOST and logs it (§3).
+  - target:
+      kind: ConfigMap
+      name: notification-svc-config
+    patch: |-
+      - op: add
+        path: /data/SMTP_HOST
+        value: mailpit
+      - op: add
+        path: /data/SMTP_PORT
+        value: "1025"

@@ -1,0 +1,14 @@
+# BASE_URL = the gateway's in-cluster address (Traefik's Service, port 80 =
+# Gateway listener "http"), so the calls take the same path as a customer's.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: data-generator-config
+  labels:
+    app.kubernetes.io/name: data-generator
+    app.kubernetes.io/component: job
+data:
+  BASE_URL: "http://traefik.kube-system.svc.cluster.local"
+  BOOKINGS: "5"
+  NEW_USERS: "1"
+  LOG_LEVEL: "info"
