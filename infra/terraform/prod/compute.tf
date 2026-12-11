@@ -56,7 +56,9 @@ resource "aws_instance" "app" {
   # CRLF would break bash, so line ends are forced to LF whatever the checkout.
   user_data = replace(templatefile("${path.module}/user-data.sh.tftpl", {
     data_volume_serial = replace(aws_ebs_volume.data.id, "-", "")
-    install_k3s_b64    = base64encode(replace(file("${path.module}/../../bootstrap/install-k3s.sh"), "\r\n", "\n"))
+    # gzip + base64: both scripts together would not fit in 16 KB as plain base64.
+    install_k3s_gz_b64    = base64gzip(replace(file("${path.module}/../../bootstrap/install-k3s.sh"), "\r\n", "\n"))
+    install_argocd_gz_b64 = base64gzip(replace(file("${path.module}/../../bootstrap/install-argocd.sh"), "\r\n", "\n"))
   }), "\r\n", "\n")
 
   tags = { Name = "${local.prefix}-ec2-app-01" }

@@ -32,6 +32,8 @@ The init files run **only on an empty volume** (first start). Changing a passwor
 
 ## Secrets (DEV)
 
+PROD (#661155, ADR-053): `secrets/prod/` holds `ClusterSecretStore aws-ssm` and 12 `ExternalSecret`s; External Secrets copies `/trainee-30246/matinee/<name>` from SSM into the same Secret names and keys as DEV. Set or change a value with `MSYS_NO_PATHCONV=1 scripts/put-prod-secrets.sh` (Git Bash); the Secrets follow within an hour (or at once with `kubectl annotate externalsecret <name> force-sync=$(date +%s) --overwrite`).
+
 Since #661154 the DEV Secrets are SealedSecrets in `secrets/dev/` (ADR-020, ADR-052). After changing `.env` or `keys/`, run `scripts/seal-dev-secrets.sh` in Git Bash and commit the two files; Argo CD syncs them and the Sealed Secrets controller turns them into the Secrets below. The commands below are how the Secrets were made by hand before (#661146), kept for a cluster without Argo CD.
 
 The passwords are the ones in the git-ignored `.env` that `scripts/new-local-secrets.ps1` made for compose. Load them in PowerShell from the repository root, then create one Secret per store. The values never appear in a file or in the shell history (only the variable names do). Safe to run again (`apply` updates).

@@ -1,0 +1,172 @@
+# PROD application Applications (wave 2: after the data stores are Healthy).
+# Same as deploy/argocd/dev/apps.yaml but each points at its PROD overlay
+# (booking/catalog 2 replicas + PDB, data-generator over HTTPS). Image tags
+# change only in the overlays (Jenkins from Phase 3).
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: frontend
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:fahimS19/matinee.git
+    targetRevision: main
+    path: deploy/apps/frontend/overlays/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: matinee
+  # Argo Rollouts adds a pod-template-hash to the selectors of the stable and
+  # canary Service; that field belongs to the Rollouts controller, not to Git.
+  ignoreDifferences:
+    - group: ""
+      kind: Service
+      managedFieldsManagers: [rollouts-controller]
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [RespectIgnoreDifferences=true]
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: user-svc
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:fahimS19/matinee.git
+    targetRevision: main
+    path: deploy/apps/user-svc/overlays/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: matinee
+  # Argo Rollouts adds a pod-template-hash to the selectors of the stable and
+  # canary Service; that field belongs to the Rollouts controller, not to Git.
+  ignoreDifferences:
+    - group: ""
+      kind: Service
+      managedFieldsManagers: [rollouts-controller]
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [RespectIgnoreDifferences=true]
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: catalog-svc
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:fahimS19/matinee.git
+    targetRevision: main
+    path: deploy/apps/catalog-svc/overlays/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: matinee
+  # Argo Rollouts adds a pod-template-hash to the selectors of the stable and
+  # canary Service; that field belongs to the Rollouts controller, not to Git.
+  ignoreDifferences:
+    - group: ""
+      kind: Service
+      managedFieldsManagers: [rollouts-controller]
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [RespectIgnoreDifferences=true]
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: booking-svc
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:fahimS19/matinee.git
+    targetRevision: main
+    path: deploy/apps/booking-svc/overlays/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: matinee
+  # Argo Rollouts adds a pod-template-hash to the selectors of the stable and
+  # canary Service; that field belongs to the Rollouts controller, not to Git.
+  ignoreDifferences:
+    - group: ""
+      kind: Service
+      managedFieldsManagers: [rollouts-controller]
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [RespectIgnoreDifferences=true]
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: payment-svc
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:fahimS19/matinee.git
+    targetRevision: main
+    path: deploy/apps/payment-svc/overlays/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: matinee
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: notification-svc
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:fahimS19/matinee.git
+    targetRevision: main
+    path: deploy/apps/notification-svc/overlays/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: matinee
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: data-generator
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:fahimS19/matinee.git
+    targetRevision: main
+    path: deploy/apps/data-generator/overlays/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: matinee
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
