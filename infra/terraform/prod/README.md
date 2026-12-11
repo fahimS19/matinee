@@ -42,7 +42,7 @@ terraform plan -out tfplan; terraform apply tfplan
   - the CI user, whose access key lives on the DEV VM;
   - the state and data buckets, which are in `state-bootstrap` with `prevent_destroy`.
 - The data volume is new, so the databases start empty and the catalog is seeded again. Watch the boot with `sudo tail -f /var/log/cloud-init-output.log` in a Session Manager shell.
-- Measured 11 Dec: server and data volume only, 26 min 31 s from `destroy` to 14 healthy applications.
+- Measured 11 Dec: 17 destroyed, 17 added, 12 min 07 s from `destroy` to 14 healthy applications. (Server and data volume only, earlier that day: 26 min 31 s.)
 
 ## Run
 
