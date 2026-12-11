@@ -58,3 +58,4 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 052 | [Sealed Secrets: the project's own chart and image, with a DEV key kept on the laptop](0052-sealed-secrets-with-a-dev-key-kept-on-the-laptop.md) | Accepted |
 | 053 | [PROD GitOps from the first boot: External Secrets on the instance role, ECR credential provider, HTTPS inside the cluster](0053-prod-gitops-from-first-boot-external-secrets-ecr-credential-provider.md) | Accepted |
 | 054 | [PROD server: CPU credits "unlimited" instead of "standard"](0054-prod-cpu-credits-unlimited.md) | Accepted (replaces the credit choice of ADR-050) |
+| 055 | [Skip k3s's own Gateway API CRD chart; install-k3s.sh keeps installing the CRDs](0055-skip-the-k3s-gateway-api-crd-chart.md) | Accepted |

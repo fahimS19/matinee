@@ -12,7 +12,9 @@
 set -euo pipefail
 
 # Pinned versions. Traefik 3.7.19 is the one bundled with this k3s release, and it is built
-# against Gateway API v1.6.3. k3s does not ship the Gateway API CRDs, so they are installed here.
+# against Gateway API v1.6.3. The Gateway API CRDs are installed here. k3s also ships a
+# chart for them (gateway-api-crd 1.7.1), but in this release it fails on every install
+# and retries forever (~1.4 CPU on PROD, 11 Dec), so it is skipped below (ADR-055).
 K3S_VERSION="v1.37.3+k3s1"
 K3S_INSTALLER_SHA256="ed01f89fd977bf20ac1516bbebf8370bf3ddbaa55dac8aba610956a4c78cc00b"
 GATEWAY_API_VERSION="v1.6.3"
@@ -25,7 +27,8 @@ ECR_PROVIDER_SHA256="f05b9d72cfd73782e75943d746172cbad5bc89a0e42b0cd98b784565f1b
 CREDENTIAL_PROVIDER_DIR=/var/lib/rancher/credentialprovider
 
 K3S_CONFIG=/etc/rancher/k3s/config.yaml
-TRAEFIK_CONFIG=/var/lib/rancher/k3s/server/manifests/traefik-config.yaml
+MANIFESTS=/var/lib/rancher/k3s/server/manifests
+TRAEFIK_CONFIG=$MANIFESTS/traefik-config.yaml
 WORK_DIR=$(mktemp -d)
 trap 'rm -rf "$WORK_DIR"' EXIT
 
@@ -127,6 +130,14 @@ EOF
   log "wrote $TRAEFIK_CONFIG"
 fi
 
+# k3s never applies a packaged manifest that has a "<name>.skip" file next to it. Written
+# before k3s first starts, so its broken Gateway API CRD chart is never created (ADR-055).
+if [[ ! -f "$MANIFESTS/gateway-api-crd.yaml.skip" ]]; then
+  mkdir -p "$MANIFESTS"
+  touch "$MANIFESTS/gateway-api-crd.yaml.skip"
+  log "k3s's own gateway-api-crd chart skipped"
+fi
+
 # PROD only: ECR credential provider. The kubelet runs it whenever it pulls an image from
 # ECR; it signs the request with the instance role (role-ec2 has ECR pull), so PROD needs no
 # pull Secret and no token refresh job. The kubelet reads these files only when it starts.
@@ -175,6 +186,17 @@ else
 fi
 
 wait_for 180 "Kubernetes API" kubectl get --raw=/readyz
+
+# A cluster built before the skip file existed may still have the looping chart. Remove it
+# without its uninstall step (the finalizer would run "helm uninstall", which deletes the
+# CRDs and with them every Gateway and HTTPRoute), and drop its failed Helm releases.
+if kubectl -n kube-system get helmchart gateway-api-crd > /dev/null 2>&1; then
+  kubectl -n kube-system patch helmchart gateway-api-crd --type=merge \
+    -p '{"metadata":{"finalizers":null}}' > /dev/null
+  kubectl -n kube-system delete helmchart gateway-api-crd --wait=false > /dev/null
+  kubectl -n kube-system delete secret -l owner=helm,name=gateway-api-crd > /dev/null
+  log "removed k3s's looping gateway-api-crd chart"
+fi
 
 # --- 4. Gateway API CRDs ------------------------------------------------------
 # The Traefik chart cannot create the GatewayClass until these exist; its install job
