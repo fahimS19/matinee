@@ -53,7 +53,8 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 047 | [Data store manifests: a Kustomize folder per store, cheap probes, no fsGroup](0047-data-store-manifests-kustomize-folder-per-store-cheap-probes.md) | Accepted |
 | 048 | [Terraform follows the academy IAM policies](0048-terraform-follows-the-academy-iam-policies.md) | Accepted |
 | 049 | [Design changes forced by the role boundary](0049-design-changes-forced-by-the-role-boundary-proposed.md) | Accepted |
-| 050 | [PROD server: pinned AMI, first-boot user-data, encrypted volumes](0050-prod-server-pinned-ami-first-boot-user-data-encrypted-volumes.md) | Accepted |
+| 050 | [PROD server: pinned AMI, first-boot user-data, encrypted volumes](0050-prod-server-pinned-ami-first-boot-user-data-encrypted-volumes.md) | Accepted (credit mode replaced by ADR-054) |
 | 051 | [Credentials for Jenkins and Argo CD](0051-credentials-for-jenkins-and-argo-cd.md) | Accepted |
 | 052 | [Sealed Secrets: the project's own chart and image, with a DEV key kept on the laptop](0052-sealed-secrets-with-a-dev-key-kept-on-the-laptop.md) | Accepted |
 | 053 | [PROD GitOps from the first boot: External Secrets on the instance role, ECR credential provider, HTTPS inside the cluster](0053-prod-gitops-from-first-boot-external-secrets-ecr-credential-provider.md) | Accepted |
+| 054 | [PROD server: CPU credits "unlimited" instead of "standard"](0054-prod-cpu-credits-unlimited.md) | Accepted (replaces the credit choice of ADR-050) |

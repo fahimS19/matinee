@@ -367,7 +367,7 @@ flowchart TB
 | Why public subnet        | No NAT gateway allowed, and customers must reach the app. Exposure is limited by the security group                                                                    |
 | Security group           | Inbound 80 and 443 from anywhere. No 22, no 6443. Outbound all. Rules are inline blocks (ADR-048)                                                                      |
 | Admin access             | SSM Session Manager (shell) and SSM port forwarding (`kubectl`, Argo CD, Prometheus for the laptop Grafana)                                                                                      |
-| Instance                 | `t3a.medium`, Ubuntu 24.04 (pinned AMI `ami-0f3cf53976cd62294`), IMDSv2 required (hop limit 2 so pods can use the instance role), CPU credits `standard`, detailed monitoring off. Terraform: `infra/terraform/prod/compute.tf` (ADR-050) |
+| Instance                 | `t3a.medium`, Ubuntu 24.04 (pinned AMI `ami-0f3cf53976cd62294`), IMDSv2 required (hop limit 2 so pods can use the instance role), CPU credits `unlimited` (ADR-054: in `standard` mode the first boot stalled at the baseline; surplus CPU billed at $0.05/vCPU-h, watched with `CPUSurplusCreditsCharged`), detailed monitoring off. Terraform: `infra/terraform/prod/compute.tf` (ADR-050) |
 | Storage                  | gp3 root 20 GB (OS, k3s, images) + gp3 data 10 GB mounted at `/mnt/data` (all PVCs, local-path folder `/mnt/data/local-path`) (ADR-033: the policy allows gp3 ≤ 30 GB per volume; 30 GB in total). Both encrypted with the AWS-managed `aws/ebs` key; the data volume is a separate resource that survives a server rebuild and is formatted only when empty (ADR-050) |
 | Swap                     | 2 GiB swap file `/swapfile` (user-data); kubelet `--fail-swap-on=false` (k3s default)                                                                                  |
 | First boot               | user-data (`user-data.sh.tftpl`): mount the data volume, swap, then the embedded `install-k3s.sh` with `MATINEE_ENV=prod`, the private IP and `STORAGE_PATH` (adds the ECR credential provider and the gateway certificate), AWS CLI 2.43.6 (pinned, SHA-256), the Argo CD deploy key read from SSM into `/run`, and the embedded `install-argocd.sh` (`MATINEE_ENV=prod`) → Argo CD syncs `deploy/argocd/prod`. Both scripts embedded with `base64gzip()` (16 KB limit). Runs once; changes reach PROD only by `terraform apply -replace=aws_instance.app` (ADR-050) |
@@ -522,6 +522,7 @@ flowchart LR
 | EC2 `t3a.medium` compute                    | ~8–10       |
 | EBS gp3 30 GB (billed while stopped)        | ~2.5–3      |
 | Public IPv4 while running                   | ~1.1        |
+| CPU above the t3a baseline (`unlimited` credits, ADR-054) | ~0.1–1 (boot/start spikes; worst case 1.6 vCPU × $0.05/h) |
 | S3, ECR, CloudWatch, SNS                    | ~1–2        |
 | **Total**                                   | **~13–16**  |
 

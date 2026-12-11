@@ -368,7 +368,7 @@ Done when: Both buckets and the network exist with the right names and 5 tags; t
 
 ```text
 Goal: The PROD server comes up by itself with k3s installed and only the access it needs.
-Approach: EC2 t3a.medium, Ubuntu 24.04, IMDSv2 required (hop limit 2), CPU credits standard, gp3 root + data volume (≤ 30 GB total, ADR-033), user-data runs install-k3s.sh and writes the public IP to SSM. Roles ec2, export, ci and scheduler with the boundary and least privilege; check that the boundary allows sts:AssumeRole from role-ec2 into role-export (ADR-031). Admin access by SSM Session Manager only.
+Approach: EC2 t3a.medium, Ubuntu 24.04, IMDSv2 required (hop limit 2), CPU credits standard, gp3 root + data volume (≤ 30 GB total, ADR-033), user-data runs install-k3s.sh (the public IP is not written to SSM: the role boundary has no ssm:PutParameter, ADR-049; it is read with describe-instances and later sent by SNS). Roles ec2, export, ci and scheduler with the boundary and least privilege; check that the boundary allows sts:AssumeRole from role-ec2 into role-export (ADR-031). Admin access by SSM Session Manager only.
 Done when: The instance is running, an SSM session opens, kubectl get nodes shows Ready, every role carries the boundary and 5 tags, and the AssumeRole result is recorded in ADR-031.
 ```
 
