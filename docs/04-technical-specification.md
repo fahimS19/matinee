@@ -9,6 +9,7 @@ Version 1.1, Checkpoint 2 corrections (Fri 11 Dec 2026). Version 1.0 was the Che
 - The PROD server uses CPU credits `unlimited`, because `standard` stalled the first boot at the 20 % baseline (ADR-054, reviewed 11 Dec).
 - k3s's own Gateway API CRD chart is skipped; `install-k3s.sh` installs the CRDs (ADR-055). Before this, the k3s chart retried forever and used ~1.4 CPU.
 - The instance profile is named `trainee-30246-matinee-profile-ec2` (was the role's name).
+- The start/stop schedule is in place from 11 Dec instead of Week 3 (ADR-056).
 - Measured PROD memory and the rebuild times are in §14 and §5.
 
 This is the **initial target design** of the DEV and PROD platforms. It will change as the work shows what works; the final version is delivered at Checkpoint 4. Full details (API contracts, data model, env vars) are in [ARCHITECTURE.md](ARCHITECTURE.md); the reasons for each choice are in [the decision records](adr/README.md) (ADR numbers below).
@@ -132,7 +133,7 @@ flowchart TB
 | Server | `t3a.medium`, Ubuntu 24.04 (pinned AMI), IMDSv2 required (hop limit 2), CPU credits `unlimited` (ADR-054; `standard` stalled the first boot at the 20 % baseline; extra CPU billed at $0.05/vCPU-h and watched daily), 2 GiB swap; first boot by user-data running the same `install-k3s.sh` as DEV, then `install-argocd.sh` with the deploy key from SSM, so the server comes up with the app from Git and no login (ADR-050, ADR-053) |
 | Storage | gp3, 30 GB total: root 20 GB + data 10 GB at `/mnt/data` for all volumes (ADR-033; the academy policy allows gp3 ≤ 30 GB per volume); both encrypted (`aws/ebs`); the data volume survives a server rebuild (ADR-050) |
 | Public IP | Auto-assigned, changes on each start; read with `aws ec2 describe-instances`; from Phase 3 a boot script sends it by SNS email (not to SSM: the boundary has no `ssm:PutParameter`, ADR-049) |
-| Start / stop | EventBridge Scheduler, Mon–Fri, Asia/Dhaka; k3s starts by itself and the app becomes healthy without manual steps (ADR-024) |
+| Start / stop | EventBridge Scheduler, start 09:00 and stop 19:00 Mon–Fri, Asia/Dhaka, calling the EC2 API as `role-scheduler` (ADR-056; in place since 11 Dec); k3s starts by itself and the app becomes healthy without manual steps (ADR-024) |
 | Watchdog | CloudWatch alarm on `StatusCheckFailed` → auto-recover + SNS |
 | Registry | ECR repo per component `trainee-30246-matinee-ecr-<component>`, tag immutability, scan on push (`infra/terraform/prod/ecr.tf`) |
 | Buckets | `-s3-iac-state`, `-s3-backup` (14-day lifecycle), `-s3-data-raw` (never deleted); all private, block public access, SSE-S3 |
