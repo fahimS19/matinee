@@ -1,0 +1,21 @@
+# ADR-056 Scheduled start and stop of the PROD server with EventBridge Scheduler
+
+- **Problem:**
+  - The guideline asks for the PROD server to be stopped and started automatically. Until 11 Dec it was done by hand (9 Dec 18:04, 11 Dec 12:31), which the Checkpoint 2 review pointed out.
+  - The work was planned for #661178 on 18 Dec; the review asked to bring it forward to early Week 3, and to show that the platform comes back healthy by itself after a scheduled start.
+- **Options:** (a) EventBridge Scheduler calling the EC2 API directly; (b) an EventBridge rule plus a Lambda function; (c) keep doing it by hand.
+- **Decision:** (a), in `infra/terraform/prod/scheduler.tf`:
+  - group `trainee-30246-matinee-schedgroup-main` (holds the 5 tags: schedules themselves cannot be tagged);
+  - `-sched-start` at 09:00 and `-sched-stop` at 19:00, Monday to Friday, time zone `Asia/Dhaka`, no flexible window;
+  - each target is the "universal target" `aws-sdk:ec2:startInstances` / `stopInstances` with this instance's id, run as `role-scheduler` (start and stop of this one instance only, ADR-048/049);
+  - two retries within an hour if the call fails.
+  - The cron expressions are Terraform variables, so a test can move them close to "now" and a plain `apply` puts them back.
+- **Why:**
+  - (a) needs no code to maintain and nothing to patch; (b) adds a function, its role and its logs for the same API call; (c) is what the review asked to stop.
+  - Allowed by the academy policies: SERVICES allows `scheduler:*` on `schedule/*/trainee-30246-*` and `schedule-group/trainee-30246-*`, and `iam:PassRole` of our own roles to `scheduler.amazonaws.com`. The role already existed (#661149).
+- **Consequences:**
+  - Running time ~10 h on working days instead of whenever it was left on: EC2 ~$0.38 + public IPv4 ~$0.05 a day; nothing on weekends except the volumes.
+  - The public IP changes at every start; health checks and alerts must not depend on it (read it with `aws ec2 describe-instances`).
+  - After a scheduled start, k3s starts from systemd, the data volume is mounted from `/etc/fstab`, and Argo CD, the data stores and the app come back by themselves (checked on the first scheduled start, #661178).
+  - Risk from ADR-050 closed: the role has no KMS actions (boundary) and the volumes use the AWS-managed `aws/ebs` key, whose policy allows use through EC2 by every principal in the account. Tested 11 Dec with the test times: the schedule stopped the server at 20:27 and started it at 20:34; CloudTrail shows both calls by `assumed-role/trainee-30246-matinee-role-scheduler/…` with no error, and 14 Argo CD apps were Healthy about 5 minutes after the start, with no manual step. A plain `apply` then set the times back to 09:00 / 19:00.
+  - Working late: the server stops at 19:00 regardless; start it by hand (`aws ec2 start-instances`) and stop it by hand afterwards.

@@ -576,6 +576,8 @@ Approach: Terraform CloudWatch alarm on StatusCheckFailed with the EC2 recover a
 Done when: The alarm and the schedules exist with the right names and tags, the schedule has stopped the server once on its own, and the evidence page is in Redmine.
 ```
 
+Note 11 Dec: the schedule part was brought forward to 11 Dec after the Checkpoint 2 review (ADR-056, `infra/terraform/prod/scheduler.tf`) and tested (stopped and started by the schedule, app healthy by itself); the watchdog alarm and the checkpoint 3 page stay on 18 Dec.
+
 ### Story 4 — The daily data flow runs by itself · #661179
 
 `Story 4 · parent: Epic 3 · 17 Dec → 18 Dec`

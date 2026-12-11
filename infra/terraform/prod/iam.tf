@@ -176,7 +176,7 @@ resource "aws_iam_role_policy" "export" {
 }
 
 # --- role-scheduler: EventBridge Scheduler starts and stops the server ------
-# The schedules themselves come in Phase 3. The boundary allows start/stop only
+# The schedules are in scheduler.tf (ADR-056). The boundary allows start/stop only
 # on instances whose Owner tag matches this role's Owner tag.
 
 resource "aws_iam_role" "scheduler" {
