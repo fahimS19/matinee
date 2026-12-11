@@ -27,10 +27,13 @@ resource "aws_instance" "app" {
   iam_instance_profile   = aws_iam_instance_profile.ec2.name
   monitoring             = false # detailed monitoring costs extra
 
-  # "standard": a busy CPU is slowed down when its credits run out, instead of
-  # being charged extra ("unlimited", the t3a default).
+  # "unlimited" (ADR-054, replaces ADR-050's "standard"): in standard mode a new
+  # server starts with no credits and is held at the 20 %-per-vCPU baseline;
+  # the first boot then stalled (credit balance 0, 76 % steal, 11 Dec). CPU above
+  # the baseline costs $0.05 per vCPU-hour; watched with the CloudWatch metric
+  # CPUSurplusCreditsCharged.
   credit_specification {
-    cpu_credits = "standard"
+    cpu_credits = "unlimited"
   }
 
   # IMDSv2 only. Hop limit 2 lets pods (one network hop further) reach the
