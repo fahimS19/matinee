@@ -9,7 +9,7 @@ The PROD stack: network (#661148), server, volumes and IAM roles (#661149), ECR 
 | `network.tf` | VPC `-vpc-main` `10.19.0.0/16`; subnet `-subnet-public-a` `10.19.1.0/24` in `us-east-1a`, public IP on launch; internet gateway `-igw-main`; route table `-rt-public` (0.0.0.0/0 → IGW) and its association; S3 gateway endpoint `-vpce-s3`; security group `-sg-app` (in 80, 443; out all) |
 | `iam.tf` | roles `-role-ec2` (+ instance profile), `-role-export` (trusted by role-ec2 only), `-role-scheduler` (start/stop only), each with the academy boundary and an inline policy `-policy-<role>` |
 | `compute.tf` | data volume `-ebs-data-01` (gp3 10 GB, encrypted), server `-ec2-app-01` (`t3a.medium`, pinned Ubuntu 24.04 AMI, IMDSv2 hop limit 2, credits `standard`, root `-ebs-root-01` gp3 20 GB encrypted) and the volume attachment (ADR-050) |
-| `user-data.sh.tftpl` | first boot only: mount the data volume at `/mnt/data`, 2 GiB swap, then the embedded `infra/bootstrap/install-k3s.sh` (`MATINEE_ENV=prod`) |
+| `user-data.sh.tftpl` | first boot only: mount the data volume at `/mnt/data`, 2 GiB swap, the embedded `infra/bootstrap/install-k3s.sh` (`MATINEE_ENV=prod`), AWS CLI 2.43.6, the Argo CD deploy key from SSM, the embedded `install-argocd.sh` → Argo CD follows `deploy/argocd/prod` (ADR-053). Scripts embedded gzip + base64 (`base64gzip`), ~14.4 KB of the 16 KB limit |
 | `ecr.tf` | one repository `-ecr-<component>` per component (8), tags immutable, scan on push |
 | `ssm.tf` | 12 SecureString parameters `/trainee-30246/matinee/<name>` with the placeholder `change-me`; real values set with `aws ssm put-parameter --overwrite`, kept by `ignore_changes = [value]` (no secret in code or state) |
 | `outputs.tf` | VPC, subnet, security group and instance IDs; role ARNs; ECR repository URLs |
@@ -26,7 +26,9 @@ The state bucket comes from [state-bootstrap](../state-bootstrap/README.md) and 
 
 ## Rebuild the server
 
-user-data runs only on the first boot, and Terraform ignores later changes to it. To roll out a new `install-k3s.sh` or AMI: `terraform apply -replace=aws_instance.app`. The data volume is kept and is not re-formatted.
+user-data runs only on the first boot, and Terraform ignores later changes to it. Before a first boot the SSM values must be set (`scripts/put-prod-secrets.sh`; the deploy key per ADR-051), and the code Argo CD should run must be on `main`. To roll out a new `install-k3s.sh` or AMI: `terraform apply -replace=aws_instance.app`.
+
+Full rebuild proof (ADR-053): `terraform destroy -target=aws_instance.app -target=aws_ebs_volume.data`, then `terraform apply`. Network, IAM, ECR (holds the images) and SSM (holds the hand-set values) stay. Watch the boot with `sudo tail -f /var/log/cloud-init-output.log` in a Session Manager shell. The data volume is kept and is not re-formatted.
 
 ## Run
 

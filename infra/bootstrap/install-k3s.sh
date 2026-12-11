@@ -17,6 +17,12 @@ K3S_VERSION="v1.37.3+k3s1"
 K3S_INSTALLER_SHA256="ed01f89fd977bf20ac1516bbebf8370bf3ddbaa55dac8aba610956a4c78cc00b"
 GATEWAY_API_VERSION="v1.6.3"
 GATEWAY_API_SHA256="356c2b8e286a964dc20995435659ad1095386329974793af10bbfe3eff977fe5"
+# PROD only: the kubelet plugin that turns the instance role into ECR pull tokens (ADR-053).
+# Release of kubernetes/cloud-provider-aws for Kubernetes 1.37; SHA-256 as published next to it.
+ECR_PROVIDER_VERSION="v1.37.1"
+ECR_PROVIDER_SHA256="f05b9d72cfd73782e75943d746172cbad5bc89a0e42b0cd98b784565f1bfe33e"
+# k3s reads kubelet credential providers from this folder by default (no extra flag needed).
+CREDENTIAL_PROVIDER_DIR=/var/lib/rancher/credentialprovider
 
 K3S_CONFIG=/etc/rancher/k3s/config.yaml
 TRAEFIK_CONFIG=/var/lib/rancher/k3s/server/manifests/traefik-config.yaml
@@ -121,6 +127,33 @@ EOF
   log "wrote $TRAEFIK_CONFIG"
 fi
 
+# PROD only: ECR credential provider. The kubelet runs it whenever it pulls an image from
+# ECR; it signs the request with the instance role (role-ec2 has ECR pull), so PROD needs no
+# pull Secret and no token refresh job. The kubelet reads these files only when it starts.
+if [[ "$MATINEE_ENV" == prod ]]; then
+  provider_bin="$CREDENTIAL_PROVIDER_DIR/bin/ecr-credential-provider"
+  if ! echo "$ECR_PROVIDER_SHA256  $provider_bin" | sha256sum --check --status 2> /dev/null; then
+    log "installing ecr-credential-provider $ECR_PROVIDER_VERSION"
+    download "https://artifacts.k8s.io/binaries/cloud-provider-aws/${ECR_PROVIDER_VERSION}/linux/amd64/ecr-credential-provider-linux-amd64" \
+      "$ECR_PROVIDER_SHA256" "$WORK_DIR/ecr-credential-provider"
+    install -D -m 0755 "$WORK_DIR/ecr-credential-provider" "$provider_bin"
+    config_changed=true
+  fi
+  if cat <<'EOF' | write_if_changed "$CREDENTIAL_PROVIDER_DIR/config.yaml"; then
+apiVersion: kubelet.config.k8s.io/v1
+kind: CredentialProviderConfig
+providers:
+  - name: ecr-credential-provider # = the binary's file name
+    matchImages:
+      - "*.dkr.ecr.*.amazonaws.com"
+    defaultCacheDuration: "12h" # ECR tokens are valid for 12 h
+    apiVersion: credentialprovider.kubelet.k8s.io/v1
+EOF
+    config_changed=true
+    log "wrote $CREDENTIAL_PROVIDER_DIR/config.yaml"
+  fi
+fi
+
 # --- 3. Install k3s (skipped when the pinned version is already installed) ---
 installed_version=""
 if command -v k3s > /dev/null; then
@@ -178,12 +211,37 @@ if [[ "$MATINEE_ENV" == prod ]]; then
   else
     # The public IP changes on every start (no Elastic IP), so the certificate names no IP:
     # the browser warns either way (ADR-027). The key stays on the node, never in Git.
-    openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=matinee" \
+    # Its one name is Traefik's in-cluster address, so the data-generator can call the
+    # gateway over HTTPS and still verify the certificate (ADR-053). CA:FALSE and the key
+    # usages are spelled out because Python 3.13+ checks certificates strictly.
+    cat > "$WORK_DIR/tls.cnf" <<'EOF'
+[req]
+prompt = no
+distinguished_name = dn
+x509_extensions = ext
+[dn]
+CN = matinee
+[ext]
+basicConstraints = critical, CA:FALSE
+keyUsage = critical, digitalSignature, keyEncipherment
+extendedKeyUsage = serverAuth
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid
+subjectAltName = DNS:traefik.kube-system.svc.cluster.local
+EOF
+    openssl req -x509 -newkey rsa:2048 -nodes -days 365 -config "$WORK_DIR/tls.cnf" \
       -keyout "$WORK_DIR/tls.key" -out "$WORK_DIR/tls.crt" 2> /dev/null
     kubectl -n platform create secret tls matinee-tls \
       --cert="$WORK_DIR/tls.crt" --key="$WORK_DIR/tls.key"
     log "created Secret platform/matinee-tls"
   fi
+  # The public half only, as a ConfigMap the data-generator mounts and trusts (SSL_CERT_FILE).
+  # Namespace matinee is created here already; Argo CD adds its labels later.
+  kubectl -n platform get secret matinee-tls -o jsonpath='{.data.tls\.crt}' | base64 -d > "$WORK_DIR/ca.crt"
+  kubectl create namespace matinee --dry-run=client -o yaml | kubectl apply -f - > /dev/null
+  kubectl -n matinee create configmap matinee-gateway-ca --from-file=ca.crt="$WORK_DIR/ca.crt" \
+    --dry-run=client -o yaml | kubectl apply -f - > /dev/null
+  log "ConfigMap matinee/matinee-gateway-ca up to date"
 fi
 
 log "done: k3s $K3S_VERSION, GatewayClass traefik accepted"

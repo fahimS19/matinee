@@ -1,4 +1,9 @@
 # data-generator in PROD.
+# Traefik redirects plain HTTP to HTTPS in PROD, so the generator calls the
+# gateway over HTTPS. It trusts exactly the gateway's self-signed certificate:
+# install-k3s.sh puts the public half in ConfigMap matinee-gateway-ca, and
+# Python's default TLS context reads SSL_CERT_FILE. Verification stays on
+# (ADR-053); the certificate names traefik.kube-system.svc.cluster.local.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: matinee
@@ -8,3 +13,32 @@ images:
   - name: data-generator
     newName: 072262450408.dkr.ecr.us-east-1.amazonaws.com/trainee-30246-matinee-ecr-data-generator
     newTag: "6926343"
+patches:
+  - target:
+      kind: ConfigMap
+      name: data-generator-config
+    patch: |-
+      - op: replace
+        path: /data/BASE_URL
+        value: https://traefik.kube-system.svc.cluster.local
+  - target:
+      kind: CronJob
+      name: data-generator
+    patch: |-
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/volumes
+        value:
+          - name: gateway-ca
+            configMap:
+              name: matinee-gateway-ca
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/containers/0/volumeMounts
+        value:
+          - name: gateway-ca
+            mountPath: /etc/matinee-gateway-ca
+            readOnly: true
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/containers/0/env
+        value:
+          - name: SSL_CERT_FILE
+            value: /etc/matinee-gateway-ca/ca.crt

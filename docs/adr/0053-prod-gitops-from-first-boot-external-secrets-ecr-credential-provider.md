@@ -1,0 +1,25 @@
+# ADR-053 PROD GitOps from the first boot: External Secrets on the instance role, ECR credential provider, HTTPS inside the cluster
+
+- **Problem:**
+  - PROD must come up from code alone (must-have 2): after `terraform apply` the new server has to pull our images from the private ECR, get its passwords, and install Argo CD, with nobody logging in.
+  - DEV pulls with a `ecr-pull` Secret renewed by a Jenkins job (#661152); PROD has no Jenkins.
+  - PROD redirects HTTP to HTTPS at Traefik (ADR-027), so the data-generator CronJob, which calls the gateway at `http://traefik.kube-system.svc.cluster.local`, got a redirect to a self-signed certificate that named no host and failed.
+- **Options:**
+  - ECR pull: (a) the kubelet's ECR credential provider with the instance role; (b) a CronJob renewing a pull Secret like DEV.
+  - Secrets: (a) External Secrets Operator with a `ClusterSecretStore` on the instance role (ADR-020); (b) a boot script copying SSM values into Secrets once.
+  - Argo CD deploy key on the server: (a) read from SSM `github-deploy-key-argocd` in user-data; (b) copied by hand through Session Manager.
+  - data-generator over HTTPS: (a) a certificate that names Traefik's in-cluster address, trusted by the generator through `SSL_CERT_FILE`; (b) a new `TLS_VERIFY=false` setting in the generator (code change, new image, verification off); (c) exempt in-cluster callers from the redirect (extra entrypoint or duplicated routes).
+- **Decision:**
+  - ECR (a): `install-k3s.sh` (PROD) installs `ecr-credential-provider` v1.37.1 from `artifacts.k8s.io` (SHA-256 pinned) and its `CredentialProviderConfig` in `/var/lib/rancher/credentialprovider/`, the folder k3s hands to the kubelet by default. No pull Secret in PROD.
+  - Secrets (a): Argo CD installs the External Secrets chart 2.15.0 (namespace `platform`, wave -3). `deploy/platform/secrets/prod/` holds `ClusterSecretStore aws-ssm` (Parameter Store, us-east-1, no auth block → default AWS chain → role-ec2 through IMDS, hop limit 2) and 12 `ExternalSecret`s that produce exactly the DEV Secret names and keys, refreshed hourly. `scripts/put-prod-secrets.sh` writes the real values into SSM from `.env` and `keys/`.
+  - Deploy key (a): user-data installs AWS CLI 2.43.6 (zip SHA-256 pinned), reads the key into `/run/matinee` (memory), runs `install-argocd.sh` with `MATINEE_ENV=prod` and deletes the file. Both bootstrap scripts are embedded with Terraform `base64gzip()`: as plain base64 they would pass the 16 KB user-data limit (~14.4 KB gzip-compressed).
+  - data-generator (a): `matinee-tls` is now made from an openssl config with `subjectAltName=DNS:traefik.kube-system.svc.cluster.local`, `CA:FALSE`, `serverAuth`; its public half is published as ConfigMap `matinee/matinee-gateway-ca`; the PROD overlay sets `BASE_URL=https://traefik.kube-system.svc.cluster.local` and `SSL_CERT_FILE` to the mounted file. Tested on the laptop with Python 3.14 (which checks certificates strictly): trusted with `SSL_CERT_FILE`, refused without.
+  - Rebuild proof: `terraform destroy -target=aws_instance.app -target=aws_ebs_volume.data`, then `terraform apply`. Network, IAM, ECR and SSM stay: ECR holds the images (repositories refuse to be deleted while they hold images) and SSM holds the values set by hand, which the first boot needs.
+- **Why:**
+  - The instance role is already the server's identity (ECR pull, SSM read); no extra credential to store, rotate or leak.
+  - External Secrets keeps SSM as the single source and follows changes; a one-off copy would drift.
+  - Option (a) for the generator keeps certificate checks on and needs no new image; the calls still go the customer's way (gateway, routes).
+- **Consequences:**
+  - A first boot needs the SSM values set first; user-data stops with a clear log line if the deploy key is still `change-me`.
+  - An existing server keeps its old certificate (made only when missing); the SAN reaches it by rebuilding the server or deleting `platform/matinee-tls` and re-running `install-k3s.sh`.
+  - The PROD memory budget gains the ESO pods (limits 128 + 64 + 64 MiB, §9 target ~80 MiB actual).

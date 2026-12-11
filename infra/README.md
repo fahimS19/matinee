@@ -4,7 +4,7 @@ Everything that builds the machines and the cluster. Details and reasons: [ARCHI
 
 | Folder | What it is | Used by |
 |---|---|---|
-| `bootstrap/` | `install-k3s.sh`: installs k3s with Traefik as the Gateway API controller | DEV Vagrant provisioner, PROD EC2 user-data |
+| `bootstrap/` | `install-k3s.sh`: installs k3s with Traefik as the Gateway API controller (PROD: + ECR credential provider, gateway certificate); `install-argocd.sh`: Argo CD + root app | DEV Vagrant provisioners, PROD EC2 user-data |
 | `dev-vm/` | `Vagrantfile` for the DEV VM; how to reach it from the laptop: [dev-vm/README.md](dev-vm/README.md) | `vagrant up` on the laptop |
 | `terraform/state-bootstrap/` | state and data-raw S3 buckets, local state: [state-bootstrap/README.md](terraform/state-bootstrap/README.md) | `terraform apply`, once |
 | `terraform/prod/` | network, server, volumes, IAM roles; ECR and SSM next (W2); S3 state: [prod/README.md](terraform/prod/README.md) | `terraform apply` |

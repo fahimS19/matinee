@@ -53,9 +53,42 @@ TOKEN=$(curl -sf -X PUT http://169.254.169.254/latest/api/token \
 NODE_IP=$(curl -sf -H "X-aws-ec2-metadata-token: $TOKEN" \
   http://169.254.169.254/latest/meta-data/local-ipv4)
 
-# infra/bootstrap/install-k3s.sh, embedded by Terraform (nothing pulled from Git).
-echo '${install_k3s_b64}' | base64 -d > /usr/local/sbin/install-k3s.sh
-chmod 0755 /usr/local/sbin/install-k3s.sh
+# The two bootstrap scripts, embedded by Terraform gzip-compressed (nothing is
+# pulled from Git; plain base64 of both would pass the 16 KB user-data limit).
+echo '${install_k3s_gz_b64}' | base64 -d | gunzip > /usr/local/sbin/install-k3s.sh
+echo '${install_argocd_gz_b64}' | base64 -d | gunzip > /usr/local/sbin/install-argocd.sh
+chmod 0755 /usr/local/sbin/install-k3s.sh /usr/local/sbin/install-argocd.sh
+
 MATINEE_ENV=prod NODE_IP="$NODE_IP" STORAGE_PATH=/mnt/data/local-path \
   /usr/local/sbin/install-k3s.sh
+
+# --- 4. AWS CLI (pinned, checksum checked; same version as the Jenkins image) ---
+# Installed here so a rebuilt server never depends on anything done by hand.
+AWSCLI_VERSION="2.43.6"
+AWSCLI_SHA256="c435cfde7e21708fb004da4e8cf18b6bb0a2b1da8069f542df5a62627759d794"
+if ! aws --version 2> /dev/null | grep -q "aws-cli/$AWSCLI_VERSION "; then
+  log "installing AWS CLI $AWSCLI_VERSION"
+  command -v unzip > /dev/null || { apt-get update -q; apt-get install -y -q unzip; }
+  WORK=$(mktemp -d)
+  curl -sfL --retry 3 -o "$WORK/awscli.zip" \
+    "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-$AWSCLI_VERSION.zip"
+  echo "$AWSCLI_SHA256  $WORK/awscli.zip" | sha256sum --check --status
+  unzip -q "$WORK/awscli.zip" -d "$WORK"
+  "$WORK/aws/install" --update
+  rm -rf "$WORK"
+fi
+
+# --- 5. Argo CD: from here on the server follows deploy/argocd/prod in Git ---
+# The read-only deploy key comes from SSM (role-ec2 may read it, ADR-051). It is
+# written to /run (memory only) and deleted once Argo CD holds it as a Secret.
+mkdir -p -m 0700 /run/matinee
+aws ssm get-parameter --region us-east-1 --with-decryption \
+  --name /trainee-30246/matinee/github-deploy-key-argocd \
+  --query Parameter.Value --output text > /run/matinee/deploy-key
+if [ "$(head -c 9 /run/matinee/deploy-key)" = "change-me" ]; then
+  log "ERROR: SSM parameter github-deploy-key-argocd still holds the placeholder"
+  exit 1
+fi
+MATINEE_ENV=prod REPO_KEY_FILE=/run/matinee/deploy-key /usr/local/sbin/install-argocd.sh
+rm -rf /run/matinee
 log "done"

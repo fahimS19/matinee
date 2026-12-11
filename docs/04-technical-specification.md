@@ -64,7 +64,7 @@ Two Kubernetes clusters built the same way (one bootstrap script), one CI server
 | Kubernetes | k3s, single node | k3s, single node |
 | Deployments | Argo CD → `deploy/argocd/dev` | Argo CD → `deploy/argocd/prod` |
 | CI | Jenkins in Docker on the VM (outside k3s) | none on the server |
-| Images | ECR (pull token refreshed by a Jenkins job) | ECR (instance role + k3s credential provider) |
+| Images | ECR (pull token refreshed by a Jenkins job) | ECR (instance role + kubelet `ecr-credential-provider` v1.37.1, no pull Secret) |
 | Secrets | Sealed Secrets | SSM Parameter Store + External Secrets Operator |
 | Object storage | MinIO | S3 |
 | Email / alerts | Mailpit | SNS email (e-tickets logged) |
@@ -118,7 +118,7 @@ flowchart TB
 | Network | VPC `10.19.0.0/16` (assigned), one public subnet `10.19.1.0/24` in `us-east-1a`, internet gateway, own route table, free S3 gateway endpoint. No NAT gateway, Elastic IP or load balancer (not allowed) (ADR-014). Written to pass the academy IAM policies: tags in every create call, AWS's default route table and security group left untouched (ADR-048) |
 | Security group | Inbound 80 and 443 only; no 22, no 6443; inline rules (ADR-048) |
 | Admin access | SSM Session Manager (shell) and SSM port forwarding (`kubectl`, Argo CD, Prometheus for the laptop Grafana) (ADR-030) |
-| Server | `t3a.medium`, Ubuntu 24.04 (pinned AMI), IMDSv2 required (hop limit 2), CPU credits `standard` (no surprise charges), 2 GiB swap; first boot by user-data running the same `install-k3s.sh` as DEV (ADR-050) |
+| Server | `t3a.medium`, Ubuntu 24.04 (pinned AMI), IMDSv2 required (hop limit 2), CPU credits `standard` (no surprise charges), 2 GiB swap; first boot by user-data running the same `install-k3s.sh` as DEV, then `install-argocd.sh` with the deploy key from SSM, so the server comes up with the app from Git and no login (ADR-050, ADR-053) |
 | Storage | gp3, 30 GB total: root 20 GB + data 10 GB at `/mnt/data` for all volumes (ADR-033; the academy policy allows gp3 ≤ 30 GB per volume); both encrypted (`aws/ebs`); the data volume survives a server rebuild (ADR-050) |
 | Public IP | Auto-assigned, changes on each start; read with `aws ec2 describe-instances`; from Phase 3 a boot script sends it by SNS email (not to SSM: the boundary has no `ssm:PutParameter`, ADR-049) |
 | Start / stop | EventBridge Scheduler, Mon–Fri, Asia/Dhaka; k3s starts by itself and the app becomes healthy without manual steps (ADR-024) |
@@ -182,7 +182,7 @@ Rules: Jenkins never runs `kubectl` against PROD; PROD changes only through Git;
 | | DEV | PROD |
 |---|---|---|
 | Store | Sealed Secrets (only encrypted secrets in Git) | SSM Parameter Store SecureString `/trainee-30246/matinee/<name>` |
-| Into the cluster | Sealed Secrets controller | External Secrets Operator using the instance role |
+| Into the cluster | Sealed Secrets controller | External Secrets Operator 2.15.0 (`ClusterSecretStore aws-ssm`) using the instance role; values set by `scripts/put-prod-secrets.sh` (ADR-053) |
 | Seen by the app | Kubernetes Secret (same name and keys in both) | Kubernetes Secret (same name and keys in both) |
 
 Secrets: database passwords, MongoDB and RabbitMQ logins, JWT key pair, Databricks token. None in Git or images; gitleaks checks every build (ADR-020).

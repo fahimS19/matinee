@@ -56,3 +56,4 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 050 | [PROD server: pinned AMI, first-boot user-data, encrypted volumes](0050-prod-server-pinned-ami-first-boot-user-data-encrypted-volumes.md) | Accepted |
 | 051 | [Credentials for Jenkins and Argo CD](0051-credentials-for-jenkins-and-argo-cd.md) | Accepted |
 | 052 | [Sealed Secrets: the project's own chart and image, with a DEV key kept on the laptop](0052-sealed-secrets-with-a-dev-key-kept-on-the-laptop.md) | Accepted |
+| 053 | [PROD GitOps from the first boot: External Secrets on the instance role, ECR credential provider, HTTPS inside the cluster](0053-prod-gitops-from-first-boot-external-secrets-ecr-credential-provider.md) | Accepted |
