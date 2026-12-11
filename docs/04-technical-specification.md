@@ -1,6 +1,17 @@
-# Matinee — Technical Specification v1
+# Matinee — Technical Specification v1.1
 
-Version 1.0, Checkpoint 1 (Fri 4 Dec 2026). This is the **initial target design** of the DEV and PROD platforms. It will change as the work shows what works; the final version is delivered at Checkpoint 4. Full details (API contracts, data model, env vars) are in [ARCHITECTURE.md](ARCHITECTURE.md); the reasons for each choice are in [the decision records](adr/README.md) (ADR numbers below).
+Version 1.1, Checkpoint 2 corrections (Fri 11 Dec 2026). Version 1.0 was the Checkpoint 1 design (Fri 4 Dec 2026).
+
+**Changes since 1.0** (what Week 2 changed, each with its decision record):
+- DEV VM has 7 GiB instead of 6 GiB, so Jenkins, Argo CD and the app fit together (ADR-046).
+- The academy role boundary changed three plans (ADR-049): Jenkins uses an IAM user `-user-ci` instead of `role-ci`; the public IP is not written to SSM (no `ssm:PutParameter`); no EBS snapshots from a role.
+- PROD runs GitOps from its first boot: user-data installs k3s, the kubelet ECR credential provider (no pull Secret) and Argo CD; Argo CD installs External Secrets, which reads the app secrets from Parameter Store (ADR-053).
+- The PROD server uses CPU credits `unlimited`, because `standard` stalled the first boot at the 20 % baseline (ADR-054, reviewed 11 Dec).
+- k3s's own Gateway API CRD chart is skipped; `install-k3s.sh` installs the CRDs (ADR-055). Before this, the k3s chart retried forever and used ~1.4 CPU.
+- The instance profile is named `trainee-30246-matinee-profile-ec2` (was the role's name).
+- Measured PROD memory and the rebuild times are in §14 and §5.
+
+This is the **initial target design** of the DEV and PROD platforms. It will change as the work shows what works; the final version is delivered at Checkpoint 4. Full details (API contracts, data model, env vars) are in [ARCHITECTURE.md](ARCHITECTURE.md); the reasons for each choice are in [the decision records](adr/README.md) (ADR numbers below).
 
 Trainee ID `30246` → every AWS name starts with `trainee-30246-matinee-`. AWS region: `us-east-1` (ADR-032).
 
@@ -76,7 +87,7 @@ Same bootstrap script, same manifests (Kustomize overlays differ only in image t
 
 ## 4. DEV environment
 
-- **VM** defined in the `Vagrantfile`: box Ubuntu 24.04, 4 vCPU, 7 GiB RAM (ADR-046), private network `192.168.56.10`. Provisioning runs `install-k3s.sh` with DEV variables. `vagrant destroy -f && vagrant up` rebuilds DEV from scratch (ADR-010).
+- **VM** defined in the `Vagrantfile`: box Ubuntu 24.04, 4 vCPU, 7 GiB RAM (ADR-046), private network `192.168.56.10`. Provisioning runs `install-k3s.sh` with DEV variables. `vagrant destroy -f && vagrant up` rebuilds DEV from scratch (ADR-010). Measured 11 Dec (#661156): `vagrant up` 31 min 45 s to "Argo CD installed"; all 16 Argo CD applications Healthy after the images were downloaded (slow on the office network that day).
 - **k3s** with its bundled Traefik (Gateway API provider on), ServiceLB, local-path storage, metrics-server and NetworkPolicy enforcement.
 - **Jenkins** runs in Docker Compose on the same VM, outside the cluster, configured as code (JCasC, `ci/jenkins/`), jobs from the repo, polling GitHub (GitHub cannot reach the laptop). It pushes with the access key of the CI user `trainee-30246-matinee-user-ci` (ECR push/pull only), read from a file on the VM by JCasC (ADR-015, ADR-049, ADR-051).
 - **Argo CD** (trimmed: no Dex, notifications or ApplicationSet controller) syncs `deploy/argocd/dev` (app of apps).
@@ -130,7 +141,7 @@ IAM roles (all with the 5 tags and boundary `BJIT-ACADEMY-YSD6-DEVOPS-CLOUD-TRAI
 
 | Role | Used by | Allowed to |
 |---|---|---|
-| `trainee-30246-matinee-role-ec2` | The server (instance profile) | Pull from ECR; read own SSM parameters; write own log groups; publish to the alert topic; write backups; Session Manager; assume the export role |
+| `trainee-30246-matinee-role-ec2` | The server, through the instance profile `trainee-30246-matinee-profile-ec2` | Pull from ECR; read own SSM parameters; write own log groups; publish to the alert topic; write backups; Session Manager; assume the export role |
 | `trainee-30246-matinee-role-export` | Data export job | Write to the `data-raw` bucket; read the Databricks token |
 | `trainee-30246-matinee-role-scheduler` | EventBridge Scheduler | Start/stop the instance |
 
@@ -208,7 +219,7 @@ Secrets: database passwords, MongoDB and RabbitMQ logins, JWT key pair, Databric
 | Volume snapshots | None scheduled (the boundary has no `ec2:CreateSnapshot`, ADR-049); a manual snapshot before risky changes |
 | Not backed up | Redis (temporary holds), RabbitMQ in-flight messages |
 | Drills | Restore one database from S3; full rebuild (destroy → apply → Argo CD sync → restore), timed |
-| Targets | RPO ≤ 24 h; RTO ≤ 30 min for a full rebuild (to be measured) |
+| Targets | RPO ≤ 24 h; RTO ≤ 30 min for a full rebuild. Measured 11 Dec (#661156): PROD server rebuilt from code to 14 healthy applications in 26 min 31 s, with no manual step |
 | Failure tests | Kill app pods, PostgreSQL pod, RabbitMQ; stop notification-svc while bookings continue; reboot the server; bad release |
 
 ## 11. Security
@@ -261,7 +272,9 @@ flowchart LR
 | Prometheus + Alertmanager + exporters + Fluent Bit | ~550 MiB |
 | **Total** | **~3.15 GiB** (measured in W2; Grafana runs on the laptop, ADR-044) |
 
-Local measurement so far: the whole app with its data stores uses ~530 MiB. In DEV k3s (8 Dec) the four data stores use ~220–250 MiB together (PostgreSQL 24, MongoDB 103, RabbitMQ 87–122, Redis 3–7 MiB).
+Measured on PROD, 11 Dec, after a rebuild from code and before monitoring (#661156): node 2764 MiB (71 %); Argo CD application controller 235 MiB, MongoDB 117, RabbitMQ 86, PostgreSQL 55, External Secrets 119 for 3 pods. CPU ~22 % of the instance in steady state. About 1.1 GiB is left, which is not enough for a full Prometheus stack: Week 3 plans CloudWatch metrics and alarms for PROD (ARCHITECTURE.md §9).
+
+Local measurement before that: the whole app with its data stores uses ~530 MiB. In DEV k3s (8 Dec) the four data stores use ~220–250 MiB together (PostgreSQL 24, MongoDB 103, RabbitMQ 87–122, Redis 3–7 MiB).
 
 ## 15. Versions pinned so far
 
@@ -276,10 +289,18 @@ Local measurement so far: the whole app with its data stores uses ~530 MiB. In D
 | RabbitMQ | 4.4.1 |
 | k3s | v1.37.3+k3s1 |
 | Traefik | 3.7.19 in k3s (bundled); compose still v3.8.0, to be aligned |
-| Gateway API CRDs | v1.6.3, standard channel |
+| Gateway API CRDs | v1.6.3, standard channel, installed by `install-k3s.sh` (k3s's own chart skipped, ADR-055) |
+| Argo CD | v3.6.4 (Helm chart 10.20.6, installed as a k3s HelmChart) |
+| Argo Rollouts | v1.10.2 |
+| External Secrets Operator (PROD) | Helm chart 2.15.0 |
+| Sealed Secrets (DEV) | Helm chart 2.22.0 (controller 0.41.2) |
+| ECR credential provider (PROD) | v1.37.1 |
+| AWS CLI on the server | 2.43.6 |
+| Jenkins (DEV VM) | 2.580.3 |
+| Terraform / AWS provider | 1.16 / 6.75.0 |
 | Vagrant box (DEV VM) | bento/ubuntu-24.04 202510.26.0 |
 
-Argo CD, Argo Rollouts, Jenkins, Terraform and chart versions are pinned when first installed (W2) and recorded in the final specification.
+Every version is pinned in the file that installs it; the final list is delivered with version 2 at Checkpoint 4.
 
 ## 16. Open items
 
@@ -288,4 +309,4 @@ Argo CD, Argo Rollouts, Jenkins, Terraform and chart versions are pinned when fi
 | ~~Second EBS volume allowed within the 30 GB limit (ADR-033)~~ Done 9 Dec: allowed (policy checks gp3 ≤ 30 GB per volume) | W2 |
 | ~~Assigned VPC CIDR~~ Done 9 Dec: `10.19.0.0/16` | W2 |
 | Boundary allows `sts:AssumeRole` between own roles, Scheduler role, SNS email (ADR-031). Read 9 Dec: all three allowed by the policies; AssumeRole confirmed in use 9 Dec (#661149), Scheduler and SNS in Phase 3. The boundary rules out the public IP in SSM, EBS snapshots and `role-ci`: ADR-049, accepted 10 Dec | W2 (9 Dec) |
-| ~~k3s Traefik supports Gateway API standard channel; CRDs bundled or installed separately~~ Done 7 Dec: supported; CRDs not bundled, installed by `install-k3s.sh` | W2 |
+| ~~k3s Traefik supports Gateway API standard channel; CRDs bundled or installed separately~~ Done 7 Dec: supported; CRDs installed by `install-k3s.sh`. 11 Dec: k3s v1.37 does ship its own CRD chart, but it fails and retries forever, so it is skipped (ADR-055) | W2 |

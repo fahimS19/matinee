@@ -36,7 +36,7 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 030 | [Admin UIs private, reached by SSM port forwarding](0030-admin-uis-private-reached-by-ssm-port-forwarding.md) | Accepted |
 | 031 | [Per-workload AWS access on k3s](0031-per-workload-aws-access-on-k3s-proposed.md) | Proposed |
 | 032 | [AWS region: us-east-1](0032-aws-region-us-east-1.md) | Accepted |
-| 033 | [Two EBS volumes (root 20 GB + data 10 GB)](0033-two-ebs-volumes-root-20-gb-data-10-gb-proposed.md) | Accepted |
+| 033 | [Two EBS volumes (root 20 GB + data 10 GB)](0033-two-ebs-volumes-root-20-gb-data-10-gb.md) | Accepted |
 | 034 | [Gateway: Traefik controller with the Kubernetes Gateway API](0034-gateway-traefik-controller-with-the-kubernetes-gateway-api.md) | Accepted |
 | 035 | [Database schema created by the service at startup (embedded, idempotent SQL)](0035-database-schema-created-by-the-service-at-startup-embedded-i.md) | Accepted |
 | 036 | [Catalog seed inside catalog-svc, stable ids and upserts](0036-catalog-seed-inside-catalog-svc-stable-ids-and-upserts.md) | Accepted |
@@ -52,7 +52,7 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 046 | [DEV VM memory 7 GiB instead of 10 GiB](0046-dev-vm-memory-7-gib-instead-of-10-gib.md) | Accepted |
 | 047 | [Data store manifests: a Kustomize folder per store, cheap probes, no fsGroup](0047-data-store-manifests-kustomize-folder-per-store-cheap-probes.md) | Accepted |
 | 048 | [Terraform follows the academy IAM policies](0048-terraform-follows-the-academy-iam-policies.md) | Accepted |
-| 049 | [Design changes forced by the role boundary](0049-design-changes-forced-by-the-role-boundary-proposed.md) | Accepted |
+| 049 | [Design changes forced by the role boundary](0049-design-changes-forced-by-the-role-boundary.md) | Accepted |
 | 050 | [PROD server: pinned AMI, first-boot user-data, encrypted volumes](0050-prod-server-pinned-ami-first-boot-user-data-encrypted-volumes.md) | Accepted (credit mode replaced by ADR-054) |
 | 051 | [Credentials for Jenkins and Argo CD](0051-credentials-for-jenkins-and-argo-cd.md) | Accepted |
 | 052 | [Sealed Secrets: the project's own chart and image, with a DEV key kept on the laptop](0052-sealed-secrets-with-a-dev-key-kept-on-the-laptop.md) | Accepted |

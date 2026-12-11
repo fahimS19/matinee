@@ -7,7 +7,7 @@ The PROD stack: network (#661148), server, volumes and IAM roles (#661149), ECR 
 | `versions.tf` | Terraform and provider pins; S3 backend: `s3://trainee-30246-matinee-s3-iac-state/prod/terraform.tfstate`, locked with a `.tflock` object (`use_lockfile`) |
 | `main.tf` | provider (`us-east-1`, 4 tags in `default_tags`) and the shared values (name prefix, CIDRs, zone) |
 | `network.tf` | VPC `-vpc-main` `10.19.0.0/16`; subnet `-subnet-public-a` `10.19.1.0/24` in `us-east-1a`, public IP on launch; internet gateway `-igw-main`; route table `-rt-public` (0.0.0.0/0 → IGW) and its association; S3 gateway endpoint `-vpce-s3`; security group `-sg-app` (in 80, 443; out all) |
-| `iam.tf` | roles `-role-ec2` (+ instance profile), `-role-export` (trusted by role-ec2 only), `-role-scheduler` (start/stop only), each with the academy boundary and an inline policy `-policy-<role>` |
+| `iam.tf` | roles `-role-ec2` (+ instance profile `-profile-ec2`), `-role-export` (trusted by role-ec2 only), `-role-scheduler` (start/stop only), each with the academy boundary and an inline policy `-policy-<role>` |
 | `compute.tf` | data volume `-ebs-data-01` (gp3 10 GB, encrypted), server `-ec2-app-01` (`t3a.medium`, pinned Ubuntu 24.04 AMI, IMDSv2 hop limit 2, credits `unlimited` (ADR-054), root `-ebs-root-01` gp3 20 GB encrypted) and the volume attachment (ADR-050) |
 | `user-data.sh.tftpl` | first boot only: mount the data volume at `/mnt/data`, 2 GiB swap, the embedded `infra/bootstrap/install-k3s.sh` (`MATINEE_ENV=prod`), AWS CLI 2.43.6, the Argo CD deploy key from SSM, the embedded `install-argocd.sh` → Argo CD follows `deploy/argocd/prod` (ADR-053). Scripts embedded gzip + base64 (`base64gzip`), ~14.4 KB of the 16 KB limit |
 | `ecr.tf` | one repository `-ecr-<component>` per component (8), tags immutable, scan on push |
@@ -28,7 +28,21 @@ The state bucket comes from [state-bootstrap](../state-bootstrap/README.md) and 
 
 user-data runs only on the first boot, and Terraform ignores later changes to it. Before a first boot the SSM values must be set (`scripts/put-prod-secrets.sh`; the deploy key per ADR-051), and the code Argo CD should run must be on `main`. To roll out a new `install-k3s.sh` or AMI: `terraform apply -replace=aws_instance.app`.
 
-Full rebuild proof (ADR-053): `terraform destroy -target=aws_instance.app -target=aws_ebs_volume.data`, then `terraform apply`. Network, IAM, ECR (holds the images) and SSM (holds the hand-set values) stay. Watch the boot with `sudo tail -f /var/log/cloud-init-output.log` in a Session Manager shell. The data volume is kept and is not re-formatted.
+Full rebuild proof (#661156, Checkpoint 2), from PowerShell in this folder:
+
+```powershell
+terraform destroy -target="aws_vpc.main" -target="aws_ebs_volume.data" -target="aws_iam_role.ec2" -target="aws_iam_role.export" -target="aws_iam_role.scheduler"
+terraform plan -out tfplan; terraform apply tfplan
+```
+
+- Destroyed and made again: the network (VPC, subnet, internet gateway, route table, S3 endpoint, security group), the server, both volumes, the three roles with their policies and the instance profile. Terraform adds everything that depends on a target, so five targets are enough.
+- Kept, on purpose:
+  - the ECR repositories, which hold the images built by Jenkins (pushing them again is a CI job, not part of the platform);
+  - the 13 SSM parameters, whose values are set by hand and never in code (`scripts/put-prod-secrets.sh`);
+  - the CI user, whose access key lives on the DEV VM;
+  - the state and data buckets, which are in `state-bootstrap` with `prevent_destroy`.
+- The data volume is new, so the databases start empty and the catalog is seeded again. Watch the boot with `sudo tail -f /var/log/cloud-init-output.log` in a Session Manager shell.
+- Measured 11 Dec: server and data volume only, 26 min 31 s from `destroy` to 14 healthy applications.
 
 ## Run
 
