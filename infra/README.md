@@ -27,7 +27,7 @@ What it does, in order:
 
 1. Writes `/etc/rancher/k3s/config.yaml` (node IP, flannel interface, TLS SAN) and the Traefik `HelmChartConfig` (Gateway API provider on, the chart's default Gateway off) into the k3s manifests folder. Each file is written only when its content changed; a changed k3s config restarts k3s.
 2. Installs k3s `v1.37.3+k3s1` from the installer of that release tag (SHA-256 checked), unless that version is already installed.
-3. Installs the Gateway API `v1.6.3` standard CRDs (SHA-256 checked), unless that version is already there. k3s does not ship them, and Traefik needs them to create the GatewayClass.
+3. Installs the Gateway API `v1.6.3` standard CRDs (SHA-256 checked), unless that version is already there. Traefik needs them to create the GatewayClass. k3s's own `gateway-api-crd` chart is skipped (`gateway-api-crd.yaml.skip`, written before k3s starts) and removed from older clusters, because in k3s v1.37.3 it fails and retries forever (ADR-055).
 4. Waits for the node to be Ready, Traefik to roll out and GatewayClass `traefik` to be Accepted.
 
 Check:
