@@ -382,7 +382,7 @@ IAM roles:
 
 | Role                                                | Trusted by             | Permissions                                                                                                                                                                                                                       |
 | --------------------------------------------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `trainee-30246-matinee-role-ec2` (instance profile) | EC2                    | ECR pull (`-ecr-*`); SSM read `/trainee-30246/matinee/*`; CloudWatch Logs write to `/trainee-30246/matinee/*`; SNS publish to the alerts topic; S3 read/write on the backup bucket; Session Manager agent actions; `sts:AssumeRole` on the export role. Inline policy `-policy-ec2` |
+| `trainee-30246-matinee-role-ec2` (profile `-profile-ec2`) | EC2                    | ECR pull (`-ecr-*`); SSM read `/trainee-30246/matinee/*`; CloudWatch Logs write to `/trainee-30246/matinee/*`; SNS publish to the alerts topic; S3 read/write on the backup bucket; Session Manager agent actions; `sts:AssumeRole` on the export role. Inline policy `-policy-ec2` |
 | `trainee-30246-matinee-role-export`                 | role-ec2 only          | S3 write to `data-raw` bucket; SSM read `databricks-token` only. Inline policy `-policy-export`                                                                                                                                   |
 | `trainee-30246-matinee-user-ci` (IAM **user**, not a role) | — (Jenkins on the DEV VM uses its access key) | ECR login + push/pull on `-ecr-*` only; boundary + 5 tags; inline policy `-policy-ci`. The access key is made by hand, outside Terraform, and kept only in Jenkins (ADR-049, ADR-051). Replaces the planned `role-ci` |
 | `trainee-30246-matinee-role-scheduler`              | EventBridge Scheduler (own account only) | Start/stop the one instance. No snapshots: the boundary has no `ec2:CreateSnapshot` (ADR-049). Inline policy `-policy-scheduler`                                                                                |
@@ -515,6 +515,13 @@ flowchart LR
 | Prometheus + Alertmanager + exporters + Fluent Bit           | ~550 MiB                                                                                              |
 | **Total**                                                    | **~3.15 GiB** — measured in week 2; Grafana runs on the laptop, not here (ADR-044)                     |
 
+**Measured on PROD, 11 Dec (#661156), after a rebuild from code, no monitoring yet:**
+- The node: `kubectl top node` 2764 MiB, 71 % of allocatable. The first boot of #661155 measured 3035 MiB (78 %); the difference is page cache.
+- Largest pods (working set): argocd-application-controller 235 MiB, mongo 117, rabbitmq 86, postgres 55, argocd-repo-server 52, payment-svc 51, argocd-server 45, External Secrets (3 pods) 119 in total, catalog-svc 2 × ~42, traefik 36, notification-svc 34, argo-rollouts 29, metrics-server 27.
+- CPU: 549m right after the rebuild, about 22 % of the instance in steady state (CloudWatch, 30-min average). The t3a baseline is 20 %, so the small surplus is paid from earned credits (ADR-054).
+
+That leaves ~1.1 GiB of headroom. It is not enough for a full kube-prometheus-stack (the ~550 MiB row above was planned for Prometheus, Alertmanager, exporters and Fluent Bit together, and canary steps add pods for a short time). Week 3 (#661173) therefore plans a lighter option for PROD: CloudWatch metrics and alarms from the server and the app, with Prometheus kept to DEV.
+
 ## 10. Cost (estimate, ~220 running hours/month)
 
 | Item                                        | USD / month |
@@ -604,7 +611,7 @@ Each service folder: source, tests, `Dockerfile` + `.dockerignore`, `README.md` 
 | EBS                                           | `-ebs-root-01`, `-ebs-data-01`                                                                                                                                    |                                                     |
 | S3                                            | `-s3-iac-state`, `-s3-backup`, `-s3-data-raw`                                                                                                                     | `trainee-30246-matinee-s3-data-raw`                 |
 | ECR                                           | `-ecr-<component>` for `frontend`, `user-svc`, `catalog-svc`, `booking-svc`, `payment-svc`, `notification-svc`, `data-export`, `data-generator`                   | `trainee-30246-matinee-ecr-booking-svc`             |
-| IAM role                                      | `-role-<purpose>` (`ec2`, `export`, `scheduler`); its inline policy `-policy-<purpose>`; the instance profile has the role's name                                  | `trainee-30246-matinee-role-ec2`                    |
+| IAM role                                      | `-role-<purpose>` (`ec2`, `export`, `scheduler`); its inline policy `-policy-<purpose>`; the instance profile `-profile-ec2` (renamed 11 Dec, Checkpoint 2 review) | `trainee-30246-matinee-role-ec2`                    |
 | IAM user                                      | `-user-<purpose>`; its inline policy `-policy-<purpose>` (ADR-049)                                                                                                | `trainee-30246-matinee-user-ci`                     |
 | SNS                                           | `-sns-alerts`                                                                                                                                                     |                                                     |
 | Scheduler                                     | `-sched-start`, `-sched-stop` (no snapshot schedule, ADR-049)                                                                                                     |                                                     |

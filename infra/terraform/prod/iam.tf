@@ -122,12 +122,13 @@ resource "aws_iam_role_policy" "ec2" {
   })
 }
 
-# An instance takes a role through an instance profile; same name as the role.
+# An instance takes a role through an instance profile. The profile is its own
+# resource type, so it gets its own name: -profile-ec2 (Checkpoint 2 review).
 resource "aws_iam_instance_profile" "ec2" {
-  name = aws_iam_role.ec2.name
+  name = "${local.prefix}-profile-ec2"
   role = aws_iam_role.ec2.name
 
-  tags = { Name = aws_iam_role.ec2.name }
+  tags = { Name = "${local.prefix}-profile-ec2" }
 }
 
 # --- role-export: the daily export job (ADR-031) -----------------------------

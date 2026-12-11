@@ -16,3 +16,17 @@ Replaces the credit choice of ADR-050 (the rest of ADR-050 stands).
 - **Consequences:**
   - Watched: CloudWatch `CPUSurplusCreditsCharged` for the instance at the end of each working day, and Cost Explorer twice a week (ARCHITECTURE.md §10). If steady-state CPU stays above the baseline (40 % of one vCPU in total), reduce load (Argo CD processors, scrape intervals) rather than pay for it.
   - The open item "t3a in unlimited mode costs extra" (BUILD_PLAN) is answered the other way: the risk is accepted and measured.
+
+## Review, 11 Dec (Checkpoint 2 feedback)
+
+The reviewer asked whether `standard` is enough again once the first boot is over. Measured on the rebuilt server (CloudWatch, 30-minute averages):
+
+| Time (Dhaka) | CPUUtilization avg / max | CPUSurplusCreditBalance | CPUSurplusCreditsCharged |
+| --- | --- | --- | --- |
+| 17:00 (first boot) | 68.7 % / 96.6 % | 4.0 | 0 |
+| 17:30 | 22.8 % / 26.9 % | 9.5 | 0 |
+| 18:00 | 21.9 % / 25.6 % | 10.8 | 0 |
+
+- The steady state is about 22 % of the instance, just above the 20 % baseline. In `standard` mode the server would be held at 20 % once its credits ran out, so probes would start failing again after some hours, and every boot would stall as on 11 Dec.
+- In `unlimited` mode the small surplus is borrowed from the next earned credits. Only what is still borrowed when the server stops, or over the 24-hour limit, is charged: 11 credits ≈ $0.01.
+- **Result:** keep `unlimited`. Check again after a full scheduled day (start 09:00, stop 19:00, ADR-056) with `CPUSurplusCreditsCharged`, and lower the steady CPU in Week 3 (Argo CD reconcile interval, data-generator rate) rather than go back to `standard`.
