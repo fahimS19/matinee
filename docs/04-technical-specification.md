@@ -219,7 +219,7 @@ Secrets: database passwords, MongoDB and RabbitMQ logins, JWT key pair, Databric
 | Volume snapshots | None scheduled (the boundary has no `ec2:CreateSnapshot`, ADR-049); a manual snapshot before risky changes |
 | Not backed up | Redis (temporary holds), RabbitMQ in-flight messages |
 | Drills | Restore one database from S3; full rebuild (destroy → apply → Argo CD sync → restore), timed |
-| Targets | RPO ≤ 24 h; RTO ≤ 30 min for a full rebuild. Measured 11 Dec (#661156): PROD server rebuilt from code to 14 healthy applications in 26 min 31 s, with no manual step |
+| Targets | RPO ≤ 24 h; RTO ≤ 30 min for a full rebuild. Measured 11 Dec (#661156): PROD rebuilt from code (network, server, volumes, roles) to 14 healthy applications in 12 min 07 s, with no manual step; the server-only rebuild earlier that day took 26 min 31 s |
 | Failure tests | Kill app pods, PostgreSQL pod, RabbitMQ; stop notification-svc while bookings continue; reboot the server; bad release |
 
 ## 11. Security

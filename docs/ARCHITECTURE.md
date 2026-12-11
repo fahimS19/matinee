@@ -516,7 +516,7 @@ flowchart LR
 | **Total**                                                    | **~3.15 GiB** — measured in week 2; Grafana runs on the laptop, not here (ADR-044)                     |
 
 **Measured on PROD, 11 Dec (#661156), after a rebuild from code, no monitoring yet:**
-- The node: `kubectl top node` 2764 MiB, 71 % of allocatable. The first boot of #661155 measured 3035 MiB (78 %); the difference is page cache.
+- The node: `kubectl top node` 2764 MiB (71 %) after the server rebuild and 2793 MiB (72 %) after the network rebuild. The first boot of #661155 measured 3035 MiB (78 %); the difference is page cache.
 - Largest pods (working set): argocd-application-controller 235 MiB, mongo 117, rabbitmq 86, postgres 55, argocd-repo-server 52, payment-svc 51, argocd-server 45, External Secrets (3 pods) 119 in total, catalog-svc 2 × ~42, traefik 36, notification-svc 34, argo-rollouts 29, metrics-server 27.
 - CPU: 549m right after the rebuild, about 22 % of the instance in steady state (CloudWatch, 30-min average). The t3a baseline is 20 %, so the small surplus is paid from earned credits (ADR-054).
 
