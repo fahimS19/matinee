@@ -180,7 +180,7 @@ flowchart LR
     gh -->|Argo CD PROD syncs| prodk[PROD k3s<br/>canary 20→50→100 %]
 ```
 
-1. Pull request → Jenkins runs lint, unit tests, gitleaks, Semgrep, Docker build and Trivy for the changed service only.
+1. Pull request → Jenkins runs lint, unit tests, gitleaks, Semgrep, Docker build and Trivy for the changed service only: one multibranch job, each tool in its own pinned container (ADR-057).
 2. Merge to `main` → same checks, image pushed to ECR as `<git-short-sha>`.
 3. Jenkins commits the tag to the DEV overlay; Argo CD DEV syncs; Jenkins waits for health and runs smoke tests.
 4. Approval step in Jenkins ("Deploy <service> <sha> to PROD?").
@@ -229,7 +229,7 @@ Secrets: database passwords, MongoDB and RabbitMQ logins, JWT key pair, Databric
 - Default-deny NetworkPolicies with explicit allows (e.g. only booking-svc may call payment-svc).
 - Per-service database logins; JWT private key only in user-svc.
 - Least-privilege IAM roles with the boundary; no SSH; IMDSv2; private, encrypted buckets.
-- Supply chain: pinned images, Trivy (fail on fixable HIGH/CRITICAL), Semgrep, gitleaks, immutable ECR tags, scan on push.
+- Supply chain: pinned images, Trivy (lists fixable HIGH/CRITICAL; report only for now, ADR-057), Semgrep, gitleaks, immutable ECR tags, scan on push.
 - Data privacy: exports carry user IDs only; card numbers never stored (last 4 digits only).
 
 ## 12. Data flow (must-have 8)

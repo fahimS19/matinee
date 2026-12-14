@@ -405,8 +405,8 @@ flowchart LR
     gh -->|Argo CD PROD syncs| prodk[PROD k3s<br/>Argo Rollouts canary]
 ```
 
-1. Push to a branch / PR → Jenkins runs **lint, unit tests, gitleaks, Semgrep, Docker build, Trivy** for the changed service only. Nothing is pushed.
-2. Merge to `main` → same checks, then push `…-ecr-<service>:<git-short-sha>` to ECR (tags immutable).
+1. Push to a branch / PR → Jenkins (multibranch job `matinee`, `ci/pipelines/services.Jenkinsfile`, ADR-057) runs **gitleaks** over the branch's commits, then **lint, unit tests, Semgrep, Docker build, Trivy** for each service whose folder differs from `main`. Every tool runs in its own pinned container. Nothing is pushed.
+2. Merge to `main` → same checks for each service whose tag is not in ECR yet, then push `…-ecr-<service>:<git-short-sha>` to ECR (tags immutable; the tag is the last commit that changed the service's folder).
 3. Jenkins commits the new tag into `deploy/apps/<service>/overlays/dev/kustomization.yaml` (`refs #<ticket> deploy <service> <sha> to dev`).
 4. Argo CD in DEV sees Git ≠ cluster and syncs. Jenkins waits for the rollout to be healthy, then runs smoke tests against DEV.
 5. Jenkins `input` step: **"Deploy <service> <sha> to PROD?"** → approver clicks Proceed.
@@ -415,11 +415,11 @@ flowchart LR
 
 Rules:
 
-- Jenkins only builds a service when `services/<service>/**` changed; commits touching only `deploy/` trigger no build (no loop).
+- Jenkins only builds a service when its folder (`services/<service>/**`, `tools/data-generator/**`) changed; commits touching only `deploy/` or `docs/` run gitleaks and build nothing (no loop).
 - Jenkins never runs `kubectl` against PROD; PROD only changes through Git.
 - Argo CD auto-sync with self-heal and prune on; manual cluster changes are reverted. Exceptions (`ignoreDifferences` + `RespectIgnoreDifferences`): fields Argo Rollouts owns, i.e. the `rollouts-pod-template-hash` selector it adds to the stable and canary `Service` (field manager `rollouts-controller`, from #661154) and the `HTTPRoute` backend weights during a canary (Phase 3).
 - App manifests: Kustomize `base` + `overlays/{dev,prod}`. Third-party components: pinned Helm charts with their values inside the Argo CD Application (Sealed Secrets), or a pinned release manifest through Kustomize (Argo Rollouts).
-- Jenkins itself is code: Configuration as Code (`casc.yaml`), jobs defined in the repo, run with Docker Compose on the VM. GitHub can't reach the laptop, so jobs poll SCM.
+- Jenkins itself is code: Configuration as Code (`casc.yaml`), jobs defined in the repo, run with Docker Compose on the VM. GitHub can't reach the laptop, so the multibranch job scans the branches every 5 minutes (no webhooks).
 
 ---
 
@@ -462,7 +462,7 @@ Rules:
 | Identity     | Per-service database logins; payment-svc reachable only from booking-svc; JWT RS256, private key only in user-svc                                                                                                                                                                                                                                   |
 | AWS          | Least-privilege roles with the boundary; no SSH (Session Manager); IMDSv2; S3 buckets private, block public access, SSE-S3 encryption                                                                                                                                                                                                               |
 | Workloads    | Non-root, read-only root FS, no privilege escalation, capabilities dropped, PSS `restricted`                                                                                                                                                                                                                                                        |
-| Supply chain | Pinned base images, Trivy image scan (fail on HIGH/CRITICAL with a fix available), Semgrep, gitleaks, immutable ECR tags, scan on push                                                                                                                                                                                                              |
+| Supply chain | Pinned base images, Trivy image scan (lists fixable HIGH/CRITICAL; report only for now, ADR-057), Semgrep, gitleaks, immutable ECR tags, scan on push                                                                                                                                                                                                              |
 | Data privacy | Exports contain user IDs only, no names/emails/phones; card numbers never stored (last 4 only)                                                                                                                                                                                                                                                      |
 
 ---
@@ -590,14 +590,15 @@ matinee/
 │       └── prod/              network, compute, iam, storage, scheduling, monitoring
 ├── ci/
 │   ├── jenkins/               docker-compose, casc.yaml, plugins
-│   └── pipelines/             shared service pipeline
+│   └── pipelines/             services.Jenkinsfile (shared pipeline, all components), ecr-pull-secret.Jenkinsfile
 ├── scripts/
 │   └── new-local-secrets.ps1  keys/ (JWT pair) + .env (random passwords) for compose, both git-ignored
 ├── .env.example               the compose password variables (sample values only)
+├── .gitleaks.toml             gitleaks: default rules + two narrow false-positive exceptions (ADR-057)
 └── docker-compose.yml         local run of the whole app (README.md "Run locally")
 ```
 
-Each service folder: source, tests, `Dockerfile` + `.dockerignore`, `README.md` (what it does, endpoints, env vars, how to run/test), and its `Jenkinsfile` (thin wrapper around the shared pipeline). Python services also have `constraints.txt` (ADR-042); the frontend has `nginx.conf`; the Go services have `healthcheck.go`.
+Each service folder: source, tests, `Dockerfile` + `.dockerignore`, `README.md` (what it does, endpoints, env vars, how to run/test), and a row in the component table of `ci/pipelines/services.Jenkinsfile` (no Jenkinsfile per service, ADR-057). Python services also have `constraints.txt` (ADR-042); the frontend has `nginx.conf`; the Go services have `healthcheck.go`.
 
 ---
 

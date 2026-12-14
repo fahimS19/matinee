@@ -1,0 +1,24 @@
+# gitleaks settings, read by the Jenkins pipeline (#661168, ADR-057): all of
+# gitleaks' default rules, plus two narrow exceptions for values that look like
+# keys to the "generic-api-key" rule but are not secrets.
+
+[extend]
+useDefault = true
+
+# Sealed Secrets: the values under encryptedData are ciphertext that only the
+# Sealed Secrets controller in the DEV cluster can decrypt (ADR-020). Skipped
+# only in the sealed files' folder and only for values shaped like that
+# ciphertext (base64 starting with "Ag", hundreds of characters), so a plain
+# password put in the same files is still found.
+[[allowlists]]
+description = "Sealed Secrets ciphertext"
+condition = "AND"
+paths = ['''^deploy/platform/secrets/dev/[^/]+\.yaml$''']
+regexes = ['''^Ag[A-Za-z0-9+/=]{100,}$''']
+
+# SHA-256 checksums of pinned downloads in the install scripts
+# (for example GATEWAY_API_SHA256="<64 hex characters>").
+[[allowlists]]
+description = "SHA-256 checksums of pinned downloads"
+regexTarget = "match"
+regexes = ['''[A-Z_]+_SHA256=["']?[0-9a-f]{64}["']?''']

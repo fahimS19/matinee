@@ -2,6 +2,9 @@
 
 from dataclasses import dataclass
 from datetime import datetime
+
+# The rule below warns about Python < 3.7; this service runs on 3.14 only.
+# nosemgrep: python.lang.compatibility.python37.python37-compatibility-importlib2
 from importlib import resources
 from typing import Protocol
 
@@ -53,6 +56,8 @@ _COLUMNS = (
     "id::text, idempotency_key, booking_id, user_id, amount_cents, currency,"
     " card_last4, status, created_at"
 )
+_SELECT_BY_KEY = f"SELECT {_COLUMNS} FROM payments WHERE idempotency_key = %s"
+_SELECT_BY_ID = f"SELECT {_COLUMNS} FROM payments WHERE id = %s"
 
 
 class PostgresRepository:
@@ -94,13 +99,14 @@ class PostgresRepository:
             return cur.fetchone()
 
     def get_by_key(self, idempotency_key: str) -> Payment | None:
-        return self._get_one("idempotency_key = %s", idempotency_key)
+        return self._get_one(_SELECT_BY_KEY, idempotency_key)
 
     def get_by_id(self, payment_id: str) -> Payment | None:
         # The caller has checked that payment_id is a valid UUID.
-        return self._get_one("id = %s", payment_id)
+        return self._get_one(_SELECT_BY_ID, payment_id)
 
-    def _get_one(self, where: str, arg: str) -> Payment | None:
+    def _get_one(self, query: str, arg: str) -> Payment | None:
+        # query is one of the two fixed strings above; the value goes in as a parameter.
         with self._pool.connection() as conn, conn.cursor(row_factory=class_row(Payment)) as cur:
-            cur.execute(f"SELECT {_COLUMNS} FROM payments WHERE {where}", (arg,))
+            cur.execute(query, (arg,))
             return cur.fetchone()
