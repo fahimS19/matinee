@@ -60,3 +60,4 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 054 | [PROD server: CPU credits "unlimited" instead of "standard"](0054-prod-cpu-credits-unlimited.md) | Accepted (replaces the credit choice of ADR-050) |
 | 055 | [Skip k3s's own Gateway API CRD chart; install-k3s.sh keeps installing the CRDs](0055-skip-the-k3s-gateway-api-crd-chart.md) | Accepted |
 | 056 | [Scheduled start and stop of the PROD server with EventBridge Scheduler](0056-scheduled-start-stop-with-eventbridge-scheduler.md) | Accepted |
+| 057 | [One multibranch Jenkins job for all components, every check in a pinned container](0057-one-multibranch-job-and-checks-in-pinned-containers.md) | Proposed (accepted once the first branch and main builds pass) |

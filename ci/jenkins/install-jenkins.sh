@@ -85,8 +85,8 @@ for _ in $(seq 1 60); do
 done
 [[ "$up" == true ]] || fail "Jenkins did not answer on port 8081 within 5 minutes (docker compose -f $APP_DIR/docker-compose.yml logs)"
 
-# 5. Start both jobs once. Polling only compares against an earlier build, so
-#    the first build must be started, and the pull Secret is needed now, not in 6 h.
+# 5. Start both jobs once: the first branch scan should not wait 5 minutes, and
+#    the pull Secret is needed now, not in 6 h.
 #    Jenkins wants a CSRF crumb, tied to a session cookie, with every POST. The
 #    password goes to curl on stdin (-K -), so it never shows in a process list.
 jar=$(mktemp)
@@ -98,7 +98,8 @@ jenkins_curl() { # $1 = URL path, rest = extra curl options
 }
 crumb=$(jenkins_curl /crumbIssuer/api/json | sed -n 's/.*"crumb":"\([^"]*\)".*/\1/p')
 [[ -n "$crumb" ]] || fail "could not get a CSRF crumb from Jenkins"
-for job in build-all-images refresh-ecr-pull-secret; do
+# For the multibranch job "matinee", "build" means "scan the branches now".
+for job in matinee refresh-ecr-pull-secret; do
   jenkins_curl "/job/$job/build" -X POST -H "Jenkins-Crumb: $crumb" -o /dev/null
   log "started job $job"
 done

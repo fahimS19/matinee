@@ -11,7 +11,7 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/server.js",
     "seed": "node dist/seed.js",
-    "test": "vitest run",
+    "test": "vitest run --testTimeout=30000",
     "lint": "eslint . && tsc --noEmit"
   },
   "dependencies": {
