@@ -1,19 +1,16 @@
 // Shared pipeline for every Matinee component (#661168, ADR-057).
 //
-// One multibranch job, "matinee" (ci/jenkins/casc.yaml), runs this file for
-// every branch of the repository. Per build:
+// The job "services" (ci/jenkins/casc.yaml) runs this file for every new
+// commit on main (other branches are not built). Per build:
 //   1. find the components that need work;
 //   2. gitleaks over the commits this build brings (once, not per component);
 //   3. per component: lint + unit tests -> Semgrep -> docker build -> Trivy
-//      -> push to ECR (main only).
+//      -> push to ECR.
 //
-// Which components run:
-//   - feature branch: the ones whose folder differs from main
-//     (git diff origin/main...HEAD), so a pull request checks only its service;
-//   - main: the ones whose image tag is not in ECR yet. Tag = 7-character id of
-//     the last commit that changed the folder; ECR tags are immutable (ADR-019).
-//     A merge pushes the new image; a docs-only or deploy-only commit builds
-//     nothing.
+// Which components run: the ones whose image tag is not in ECR yet. Tag =
+// 7-character id of the last commit that changed the folder; ECR tags are
+// immutable (ADR-019). So a merged pull request builds only the services it
+// changed, and a docs-only or deploy-only commit builds nothing.
 //
 // Every tool runs in its own pinned container on the VM's Docker. Such a
 // container sees only this build's workspace and a cache folder (two folders of
@@ -98,7 +95,6 @@ def dockerRun(String image, String entrypoint, String workdir, String args, List
   """
 }
 
-def onMain = env.BRANCH_NAME == 'main'
 def toBuild = []   // component names, filled in by the first stage
 
 pipeline {
@@ -119,26 +115,20 @@ pipeline {
     stage('Find changed components') {
       steps {
         script {
-          // Files left by the previous build of this branch (node_modules,
+          // Files left by the previous build (node_modules,
           // .venv, image tars) must not reach the scanners or the build context.
           sh 'git clean -ffdxq && mkdir -p .ci "$JENKINS_HOME/ci-cache"'
-          if (!onMain) {
-            sh 'git rev-parse --verify --quiet origin/main > /dev/null || { echo "origin/main is not in this checkout"; exit 1; }'
-          }
           for (name in components.keySet()) {
             def folder = components[name].folder
             def tag = sh(returnStdout: true,
                          script: "git rev-parse --short=7 \$(git log -1 --format=%H -- ${folder})").trim()
             components[name].tag = tag
+            // describe-images fails (exit code != 0) when the tag is not in ECR.
             boolean needed
-            if (onMain) {
-              withCredentials([string(credentialsId: 'aws-access-key-id', variable: 'AWS_ACCESS_KEY_ID'),
-                               string(credentialsId: 'aws-secret-access-key', variable: 'AWS_SECRET_ACCESS_KEY')]) {
-                needed = sh(returnStatus: true,
-                            script: "aws ecr describe-images --repository-name trainee-30246-matinee-ecr-${name} --image-ids imageTag=${tag} > /dev/null 2>&1") != 0
-              }
-            } else {
-              needed = sh(returnStatus: true, script: "git diff --quiet origin/main...HEAD -- ${folder}") != 0
+            withCredentials([string(credentialsId: 'aws-access-key-id', variable: 'AWS_ACCESS_KEY_ID'),
+                             string(credentialsId: 'aws-secret-access-key', variable: 'AWS_SECRET_ACCESS_KEY')]) {
+              needed = sh(returnStatus: true,
+                          script: "aws ecr describe-images --repository-name trainee-30246-matinee-ecr-${name} --image-ids imageTag=${tag} > /dev/null 2>&1") != 0
             }
             if (needed) {
               toBuild << name
@@ -152,14 +142,11 @@ pipeline {
     stage('Secret scan (gitleaks)') {
       steps {
         script {
-          // The commits this build brings, so a secret added and removed again
-          // in the same branch is still found: on a branch, its commits not on
-          // main; on main, the commits since the last successful build (all
-          // history on the very first build).
+          // Every commit since the last successful build (all history on the
+          // very first build), so a secret added and removed again in between
+          // is still found.
           def range = ''
-          if (!onMain) {
-            range = '--log-opts=origin/main..HEAD'
-          } else if (env.GIT_PREVIOUS_SUCCESSFUL_COMMIT) {
+          if (env.GIT_PREVIOUS_SUCCESSFUL_COMMIT) {
             range = "--log-opts=${env.GIT_PREVIOUS_SUCCESSFUL_COMMIT}..HEAD"
           }
           dockerRun(gitleaksImage, 'gitleaks', '/work', "git /work --no-banner --redact --exit-code 1 ${range}")
@@ -204,21 +191,17 @@ pipeline {
                 dockerRun(trivyImage, 'trivy', '/work',
                           'image --input /work/.ci/image.tar --cache-dir /cache/trivy --timeout 30m --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 0 --no-progress')
 
-                if (onMain) {
-                  echo "${name}: push to ECR"
-                  withCredentials([string(credentialsId: 'aws-access-key-id', variable: 'AWS_ACCESS_KEY_ID'),
-                                   string(credentialsId: 'aws-secret-access-key', variable: 'AWS_SECRET_ACCESS_KEY')]) {
-                    sh """
-                      set -eu
-                      registry="\$(aws sts get-caller-identity --query Account --output text).dkr.ecr.${env.AWS_REGION}.amazonaws.com"
-                      aws ecr get-login-password | docker login --username AWS --password-stdin "\$registry"
-                      docker tag ${image} "\$registry/trainee-30246-matinee-ecr-${name}:${c.tag}"
-                      docker push "\$registry/trainee-30246-matinee-ecr-${name}:${c.tag}"
-                      docker image rm "\$registry/trainee-30246-matinee-ecr-${name}:${c.tag}"
-                    """
-                  }
-                } else {
-                  echo "${name}: not main, image not pushed"
+                echo "${name}: push to ECR"
+                withCredentials([string(credentialsId: 'aws-access-key-id', variable: 'AWS_ACCESS_KEY_ID'),
+                                 string(credentialsId: 'aws-secret-access-key', variable: 'AWS_SECRET_ACCESS_KEY')]) {
+                  sh """
+                    set -eu
+                    registry="\$(aws sts get-caller-identity --query Account --output text).dkr.ecr.${env.AWS_REGION}.amazonaws.com"
+                    aws ecr get-login-password | docker login --username AWS --password-stdin "\$registry"
+                    docker tag ${image} "\$registry/trainee-30246-matinee-ecr-${name}:${c.tag}"
+                    docker push "\$registry/trainee-30246-matinee-ecr-${name}:${c.tag}"
+                    docker image rm "\$registry/trainee-30246-matinee-ecr-${name}:${c.tag}"
+                  """
                 }
               } finally {
                 sh "rm -f .ci/image.tar; docker image rm ${image} > /dev/null 2>&1 || true"

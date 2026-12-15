@@ -180,8 +180,8 @@ flowchart LR
     gh -->|Argo CD PROD syncs| prodk[PROD k3s<br/>canary 20→50→100 %]
 ```
 
-1. Pull request → Jenkins runs lint, unit tests, gitleaks, Semgrep, Docker build and Trivy for the changed service only: one multibranch job, each tool in its own pinned container (ADR-057).
-2. Merge to `main` → same checks, image pushed to ECR as `<git-short-sha>`.
+1. Pull request → reviewed and merged; branches are not built (ADR-057).
+2. Merge to `main` → Jenkins runs gitleaks, lint, unit tests, Semgrep, Docker build and Trivy (report only) for the changed services only, then pushes the image to ECR as `<git-short-sha>`: one job on `main`, each tool in its own pinned container (ADR-057).
 3. Jenkins commits the tag to the DEV overlay; Argo CD DEV syncs; Jenkins waits for health and runs smoke tests.
 4. Approval step in Jenkins ("Deploy <service> <sha> to PROD?").
 5. Jenkins commits the **same tag** to the PROD overlay; Argo CD PROD syncs.
