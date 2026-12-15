@@ -1,0 +1,6 @@
+# Findings gitleaks may skip, one fingerprint per line: <commit>:<file>:<rule>:<line>.
+# Add one only after the secret is rotated (or was never real), with a comment why.
+
+# #661168, 15 Dec: fake AWS key planted on purpose to prove gitleaks stops the
+# pipeline (build #4 failed at the secret scan). Never a real key; file removed.
+e1dc4fddcedc7586b12ddca3a1639c5b547c74f4:docs/leak-test.txt:aws-access-token:1

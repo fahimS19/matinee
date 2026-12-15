@@ -1,1 +1,0 @@
-aws_access_key_id = AKIAQX3TZ7KM2RVB4N6P
