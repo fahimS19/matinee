@@ -1,11 +1,21 @@
-# What Jenkins may do in the DEV cluster: create and update the image pull
-# Secret "ecr-pull" in namespace matinee, nothing else (#661152).
+# What Jenkins may do in the DEV cluster, nothing else:
+#   - create and update the image pull Secret "ecr-pull" in namespace matinee
+#     (#661152);
+#   - read Argo CD Applications in namespace argocd, to wait until DEV runs a
+#     new image before asking for PROD (#661169). Read only: Jenkins deploys
+#     by committing to Git, never with kubectl.
 # Applied by ci/jenkins/install-jenkins.sh, which turns the token below into
-# the kubeconfig Jenkins uses.
+# the kubeconfig Jenkins uses. Jenkins is installed before Argo CD, so the
+# argocd namespace is declared here too (install-argocd.sh applies it again).
 apiVersion: v1
 kind: Namespace
 metadata:
   name: matinee
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: argocd
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -37,6 +47,30 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: jenkins-ecr-pull
+subjects:
+  - kind: ServiceAccount
+    name: jenkins-ecr-pull
+    namespace: matinee
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: jenkins-read-applications
+  namespace: argocd
+rules:
+  - apiGroups: ["argoproj.io"]
+    resources: ["applications"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: jenkins-read-applications
+  namespace: argocd
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: jenkins-read-applications
 subjects:
   - kind: ServiceAccount
     name: jenkins-ecr-pull

@@ -1,0 +1,24 @@
+# ADR-058 Promotion: Jenkins commits the tags straight to main, waits on Argo CD, one approval
+
+- **Problem:**
+  - #661169: PROD must run exactly the image that passed DEV (ADR-019), after one approval, and only through Git (Jenkins never touches the PROD cluster).
+  - Jenkins needs a way to write the new tag to Git, a way to know when DEV runs it, and a smoke test that needs no test data.
+- **Options:**
+  - Writing tags: (a) Jenkins pushes one commit per environment straight to `main` with its deploy key (write access, ADR-051); (b) Jenkins opens a pull request per environment and someone merges it; (c) Argo CD Image Updater.
+  - Knowing DEV is ready: (d) read the Argo CD Application (image, sync and health status) with a read-only Role; (e) only poll the service's URL; (f) `kubectl` on the Rollout.
+  - Commits: (g) one commit per environment for all components of the build; (h) one per component.
+- **Decision:** (a) + (d) + (g).
+  - The engineer confirmed on 15 Dec that `main` accepts direct pushes from the deploy key.
+  - Message: `refs #<ticket> deploy dev|prod <component> <tag>[, …]`; the ticket is the one of the commit that changed the component (fallback #661169), so ADR-045's format holds.
+  - The ServiceAccount Jenkins already has in DEV (`jenkins-ecr-pull`) gets one more Role: `get` on `applications.argoproj.io` in namespace `argocd`. Jenkins waits (max 15 min) until each Application lists the new image and is `Synced` + `Healthy`.
+  - Smoke test: one request per routed service through the DEV gateway; a protected route without a token must answer 401 (user-svc, booking-svc), public ones 200 (frontend, catalog-svc). Components without a route rely on Healthy.
+  - One `input` for the whole build ("Deploy … to PROD?"), 30 min timeout: no answer aborts the build, DEV keeps the new version, PROD stays as it was.
+- **Why:**
+  - (a) is the plan of ADR-016 and needs nothing new; (b) adds a manual merge per environment on top of the approval; (c) is another controller for a 1–2 commit-per-day flow.
+  - (d) checks exactly what matters (the new image is running and healthy), read only; (e) cannot tell the old version from the new one; (f) needs a Role in the app namespace and does not cover the CronJob.
+  - (g) keeps one approval and one PROD commit per build.
+- **Consequences:**
+  - Jenkins' own commits trigger the next poll; that build runs gitleaks and builds nothing (no service folder changed).
+  - While the build waits for approval it keeps an executor and the next `services` build queues behind it.
+  - Promotion only follows a push. If a build stops after the push (DEV not healthy in time, smoke test failed, approval timed out, or the Git push lost a race with another commit), a re-run finds the tag already in ECR and promotes nothing. Then set the tag in the overlay by hand with a `refs #<ticket> deploy dev|prod …` commit, which is the same change Jenkins makes.
+  - If `main` gets branch protection later, (a) needs a bypass for the deploy key, or the decision moves to (b).
