@@ -29,9 +29,11 @@ One pipeline job runs `ci/pipelines/services.Jenkinsfile` for every new commit o
 
 Each tool runs in a throw-away container that sees only this build's workspace (`/work`) and the tool cache `ci-cache` (`/cache`), both folders of the volume `matinee-ci_jenkins_home`, never the rest of Jenkins home.
 
-A secret found by gitleaks fails every later build too (the range starts at the last successful build): rotate it, then add the fingerprint printed in the log to `/.gitleaksignore` with a comment.
+A secret found by gitleaks fails every later build too (the range starts at the last successful build): rotate it, then add its fingerprint to `/.gitleaksignore` with a comment. The log prints each finding with the secret redacted and a `Fingerprint:` line (`<commit>:<file>:<rule>:<line>`); the planted test key of 15 Dec is the first entry.
 
 Jobs that left `casc.yaml` stay until deleted once in the UI (job → Delete Pipeline): `build-all-images` (before #661168) and the multibranch `matinee` (first try of #661168).
+
+A job that `casc.yaml` creates for the first time is written to disk but does not appear in the UI until Jenkins restarts once more (seen with `matinee` on 14 Dec and `services` on 15 Dec): after adding a job, run `docker restart matinee-ci-jenkins-1` on the VM, then start it with Build Now.
 
 ## Image tags
 

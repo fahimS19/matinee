@@ -149,7 +149,7 @@ pipeline {
           if (env.GIT_PREVIOUS_SUCCESSFUL_COMMIT) {
             range = "--log-opts=${env.GIT_PREVIOUS_SUCCESSFUL_COMMIT}..HEAD"
           }
-          dockerRun(gitleaksImage, 'gitleaks', '/work', "git /work --no-banner --redact --exit-code 1 ${range}")
+          dockerRun(gitleaksImage, 'gitleaks', '/work', "git /work --no-banner --redact --verbose --exit-code 1 ${range}")
         }
       }
     }
