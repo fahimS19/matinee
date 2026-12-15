@@ -405,8 +405,8 @@ flowchart LR
     gh -->|Argo CD PROD syncs| prodk[PROD k3s<br/>Argo Rollouts canary]
 ```
 
-1. Push to a branch / PR → Jenkins (multibranch job `matinee`, `ci/pipelines/services.Jenkinsfile`, ADR-057) runs **gitleaks** over the branch's commits, then **lint, unit tests, Semgrep, Docker build, Trivy** for each service whose folder differs from `main`. Every tool runs in its own pinned container. Nothing is pushed.
-2. Merge to `main` → same checks for each service whose tag is not in ECR yet, then push `…-ecr-<service>:<git-short-sha>` to ECR (tags immutable; the tag is the last commit that changed the service's folder).
+1. Pull request → the engineer reviews and merges it. Branches are not built (ADR-057); run the service's tests locally first.
+2. Merge to `main` → Jenkins (job `services`, `ci/pipelines/services.Jenkinsfile`, ADR-057) runs **gitleaks** over the commits since its last successful build, then **lint, unit tests, Semgrep, Docker build, Trivy** (report only) for each service whose tag is not in ECR yet, and pushes `…-ecr-<service>:<git-short-sha>` to ECR (tags immutable; the tag is the last commit that changed the service's folder). Every tool runs in its own pinned container.
 3. Jenkins commits the new tag into `deploy/apps/<service>/overlays/dev/kustomization.yaml` (`refs #<ticket> deploy <service> <sha> to dev`).
 4. Argo CD in DEV sees Git ≠ cluster and syncs. Jenkins waits for the rollout to be healthy, then runs smoke tests against DEV.
 5. Jenkins `input` step: **"Deploy <service> <sha> to PROD?"** → approver clicks Proceed.
@@ -419,7 +419,7 @@ Rules:
 - Jenkins never runs `kubectl` against PROD; PROD only changes through Git.
 - Argo CD auto-sync with self-heal and prune on; manual cluster changes are reverted. Exceptions (`ignoreDifferences` + `RespectIgnoreDifferences`): fields Argo Rollouts owns, i.e. the `rollouts-pod-template-hash` selector it adds to the stable and canary `Service` (field manager `rollouts-controller`, from #661154) and the `HTTPRoute` backend weights during a canary (Phase 3).
 - App manifests: Kustomize `base` + `overlays/{dev,prod}`. Third-party components: pinned Helm charts with their values inside the Argo CD Application (Sealed Secrets), or a pinned release manifest through Kustomize (Argo Rollouts).
-- Jenkins itself is code: Configuration as Code (`casc.yaml`), jobs defined in the repo, run with Docker Compose on the VM. GitHub can't reach the laptop, so the multibranch job scans the branches every 5 minutes (no webhooks).
+- Jenkins itself is code: Configuration as Code (`casc.yaml`), jobs defined in the repo, run with Docker Compose on the VM. GitHub can't reach the laptop, so the `services` job polls `main` every 5 minutes (no webhooks).
 
 ---
 

@@ -6,32 +6,32 @@ Jenkins checks every change and pushes the images to ECR (ADR-015, #661152, #661
 |---|---|
 | `Dockerfile` | Official Jenkins LTS (pinned by digest) + Docker CLI/buildx, AWS CLI, kubectl (all pinned) + the plugins |
 | `plugins.txt` | Plugin versions |
-| `casc.yaml` | Admin user, credentials (read from secret files), GitHub host key, the two jobs (`matinee`, `refresh-ecr-pull-secret`) |
+| `casc.yaml` | Admin user, credentials (read from secret files), GitHub host key, the two jobs (`services`, `refresh-ecr-pull-secret`) |
 | `docker-compose.yml` | Port 8081, `jenkins_home` volume, Docker socket, secret files |
 | `install-jenkins.sh` | Run by Vagrant: copies the files and secrets to `/opt/matinee/`, makes the kubeconfig, `docker compose up -d --build` |
 | `kubernetes/ecr-pull-access.yaml` | ServiceAccount that may only renew Secret `ecr-pull` in namespace `matinee` |
-| `../pipelines/services.Jenkinsfile` | Multibranch job `matinee`: gitleaks, then lint, unit tests, Semgrep, build, Trivy for each changed component; push to ECR on `main` only (ADR-057) |
+| `../pipelines/services.Jenkinsfile` | Job `services`, on `main` only: gitleaks, then lint, unit tests, Semgrep, build, Trivy and push to ECR for each changed component (ADR-057) |
 | `../pipelines/ecr-pull-secret.Jenkinsfile` | Job `refresh-ecr-pull-secret`: every 6 h, renew `ecr-pull` (ECR tokens last 12 h) |
 
-## Pipeline (job `matinee`, ADR-057)
+## Pipeline (job `services`, ADR-057)
 
-One multibranch job builds every branch of the repository with `ci/pipelines/services.Jenkinsfile`. It scans GitHub every 5 minutes (GitHub cannot reach the laptop, so no webhooks).
+One pipeline job runs `ci/pipelines/services.Jenkinsfile` for every new commit on `main`; other branches are not built. It polls GitHub every 5 minutes (GitHub cannot reach the laptop, so no webhooks). The build page shows each stage as a column (Stage View plugin).
 
 | Step | Runs | Fails the build when |
 |---|---|---|
-| Find changed components | branch: folders that differ from `main`; `main`: components whose tag is not in ECR | — |
-| gitleaks v8.30.1 | once, over the new commits (branch: `origin/main..HEAD`; `main`: since the last successful build); settings in `/.gitleaks.toml` | any secret is found |
+| Find changed components | components whose tag (last commit of the folder) is not in ECR | — |
+| gitleaks v8.30.1 | once, over the commits since the last successful build (all history the first time); settings in `/.gitleaks.toml` | any secret is found |
 | Lint + unit tests | per component, in its Dockerfile's base image: Go `gofmt -l`, `go vet`, `go test`; Node `npm ci`, `npm run lint`, `npm test`; Python `ruff check`, `ruff format --check`, `pytest` | a linter or test fails |
 | Semgrep 1.189.0 | per component, rule set `p/default` | a rule marked ERROR matches |
 | docker build | per component, image `matinee-ci/<name>:<tag>` on the VM | the build fails |
 | Trivy 0.77.0 | per component, on the saved image | never: report only, lists fixable HIGH/CRITICAL findings (ADR-057) |
-| Push to ECR | `main` only | — |
+| Push to ECR | per component, after all its checks | the push fails |
 
 Each tool runs in a throw-away container that sees only this build's workspace (`/work`) and the tool cache `ci-cache` (`/cache`), both folders of the volume `matinee-ci_jenkins_home`, never the rest of Jenkins home.
 
-Branch → job name: `feature/RM-1-x` appears as `feature%2FRM-1-x` under job `matinee`. A pull request is checked through its branch.
+A secret found by gitleaks fails every later build too (the range starts at the last successful build): rotate it, then add the fingerprint printed in the log to `/.gitleaksignore` with a comment.
 
-The old job `build-all-images` (before #661168) is not deleted by `casc.yaml`: delete it once in the UI (job → Delete Pipeline).
+Jobs that left `casc.yaml` stay until deleted once in the UI (job → Delete Pipeline): `build-all-images` (before #661168) and the multibranch `matinee` (first try of #661168).
 
 ## Image tags
 
@@ -79,7 +79,7 @@ From `infra\dev-vm` on the laptop:
 | Check | `vagrant ssh -c "sudo docker compose --project-directory /opt/matinee/jenkins ps"` |
 | Logs | `vagrant ssh -c "sudo docker compose --project-directory /opt/matinee/jenkins logs --tail 100"` |
 
-Restarting the container (`docker compose restart`) keeps the configuration: JCasC applies `casc.yaml` again, so both jobs and their triggers come back. `install-jenkins.sh` starts both jobs once after every `vagrant provision`; after that `matinee` scans the branches every 5 min and builds each branch with a new commit and `refresh-ecr-pull-secret` every 6 hours. Jobs queued from `casc.yaml` itself would be dropped, because Jenkins loads its saved queue after JCasC has run.
+Restarting the container (`docker compose restart`) keeps the configuration: JCasC applies `casc.yaml` again, so both jobs and their triggers come back. `install-jenkins.sh` starts both jobs once after every `vagrant provision`; after that `services` runs for each new commit on `main` (polled every 5 min) and `refresh-ecr-pull-secret` every 6 hours. Jobs queued from `casc.yaml` itself would be dropped, because Jenkins loads its saved queue after JCasC has run.
 
 ## Security notes
 

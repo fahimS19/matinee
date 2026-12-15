@@ -64,47 +64,15 @@ credentials:
 # The first scan/build is started by install-jenkins.sh: builds queued from
 # here are dropped when Jenkins loads its queue at start-up.
 jobs:
-  # "matinee": one multibranch job for the whole repository (#661168, ADR-057).
-  # Every 5 minutes it lists the branches on GitHub (GitHub cannot reach the
-  # laptop, so no webhooks) and builds each branch whose last commit changed,
-  # with ci/pipelines/services.Jenkinsfile. Branches deleted on GitHub lose
-  # their job; the last 5 are kept for their logs.
+  # Two pipeline jobs on the main branch only: [Jenkinsfile, trigger, schedule].
+  # "services" (#661168, ADR-057) checks every 5 min whether main has a new
+  #   commit (GitHub cannot reach the laptop, so no webhooks) and then runs the
+  #   checks, builds and pushes the components that changed.
+  # "refresh-ecr-pull-secret": cron renews the 12-hour ECR token.
+  # Other branches are not built; the checks run once the change reaches main.
   - script: |
-      multibranchPipelineJob('matinee') {
-        description('Defined in ci/jenkins/casc.yaml; steps in ci/pipelines/services.Jenkinsfile')
-        branchSources {
-          branchSource {
-            source {
-              git {
-                id('matinee')
-                remote('git@github.com:fahimS19/matinee.git')
-                credentialsId('github-deploy-key')
-                traits {
-                  gitBranchDiscovery()
-                }
-              }
-            }
-          }
-        }
-        factory {
-          workflowBranchProjectFactory {
-            scriptPath('ci/pipelines/services.Jenkinsfile')
-          }
-        }
-        triggers {
-          periodicFolderTrigger {
-            interval('5m')
-          }
-        }
-        orphanedItemStrategy {
-          discardOldItems {
-            numToKeep(5)
-          }
-        }
-      }
-  # Other jobs: [Jenkinsfile, schedule]. cron renews the 12-hour ECR token.
-  - script: |
-      ['refresh-ecr-pull-secret': ['ci/pipelines/ecr-pull-secret.Jenkinsfile', 'cron', 'H */6 * * *']].each { jobName, job ->
+      ['services': ['ci/pipelines/services.Jenkinsfile', 'pollSCM', 'H/5 * * * *'],
+       'refresh-ecr-pull-secret': ['ci/pipelines/ecr-pull-secret.Jenkinsfile', 'cron', 'H */6 * * *']].each { jobName, job ->
         def (jenkinsfile, triggerType, schedule) = job
         pipelineJob(jobName) {
           description('Defined in ci/jenkins/casc.yaml; steps in ' + jenkinsfile)

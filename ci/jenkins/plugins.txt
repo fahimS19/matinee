@@ -6,3 +6,5 @@ workflow-aggregator:608.v67378e9d3db_1
 git:5.11.1
 credentials-binding:728.v902a_273b_8947
 timestamper:1.32
+# Stage View: the build page shows every stage as a column with its time and result.
+pipeline-stage-view:2.41
