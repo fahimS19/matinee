@@ -9,7 +9,7 @@ import (
 func TestCheckReady(t *testing.T) {
 	status := http.StatusOK
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/ready" {
+		if r.URL.Path != "/readyz" {
 			t.Errorf("path = %q, want /readyz", r.URL.Path)
 		}
 		w.WriteHeader(status)
