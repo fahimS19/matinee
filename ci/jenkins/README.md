@@ -9,7 +9,7 @@ Jenkins checks every change and pushes the images to ECR (ADR-015, #661152, #661
 | `casc.yaml` | Admin user, credentials (read from secret files), GitHub host key, the two jobs (`services`, `refresh-ecr-pull-secret`) |
 | `docker-compose.yml` | Port 8081, `jenkins_home` volume, Docker socket, secret files |
 | `install-jenkins.sh` | Run by Vagrant: copies the files and secrets to `/opt/matinee/`, makes the kubeconfig, `docker compose up -d --build` |
-| `kubernetes/ecr-pull-access.yaml` | ServiceAccount that may only renew Secret `ecr-pull` in namespace `matinee` |
+| `kubernetes/ecr-pull-access.yaml` | ServiceAccount that may only renew Secret `ecr-pull` in namespace `matinee` and read Argo CD Applications in `argocd` (ADR-058) |
 | `../pipelines/services.Jenkinsfile` | Job `services`, on `main` only: gitleaks, then lint, unit tests, Semgrep, build, Trivy and push to ECR for each changed component (ADR-057) |
 | `../pipelines/ecr-pull-secret.Jenkinsfile` | Job `refresh-ecr-pull-secret`: every 6 h, renew `ecr-pull` (ECR tokens last 12 h) |
 
@@ -26,6 +26,11 @@ One pipeline job runs `ci/pipelines/services.Jenkinsfile` for every new commit o
 | docker build | per component, image `matinee-ci/<name>:<tag>` on the VM | the build fails |
 | Trivy 0.77.0 | per component, on the saved image | never: report only, lists fixable HIGH/CRITICAL findings (ADR-057) |
 | Push to ECR | per component, after all its checks | the push fails |
+| Deploy to DEV (ADR-058) | once for the pushed components: commit `refs #<ticket> deploy dev …` to `main` (deploy key), wait for the Argo CD Applications to show the new image Synced + Healthy, smoke tests through the DEV gateway | push rejected, not healthy within 15 min, or a smoke test gets the wrong status code |
+| Approve PROD | `input` "Deploy … to PROD?" | no answer within 30 min, or Abort (build aborted, PROD unchanged) |
+| Deploy to PROD | commit the same tags to the prod overlays; Argo CD in PROD syncs by itself | push rejected |
+
+Jenkins' own deploy commits start the next build, which runs gitleaks and builds nothing. Promotion follows only a push: after a build that stopped between push and PROD, set the tag in the overlay by hand (same commit format).
 
 Each tool runs in a throw-away container that sees only this build's workspace (`/work`) and the tool cache `ci-cache` (`/cache`), both folders of the volume `matinee-ci_jenkins_home`, never the rest of Jenkins home.
 

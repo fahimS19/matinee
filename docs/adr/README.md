@@ -61,3 +61,4 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 055 | [Skip k3s's own Gateway API CRD chart; install-k3s.sh keeps installing the CRDs](0055-skip-the-k3s-gateway-api-crd-chart.md) | Accepted |
 | 056 | [Scheduled start and stop of the PROD server with EventBridge Scheduler](0056-scheduled-start-stop-with-eventbridge-scheduler.md) | Accepted |
 | 057 | [One Jenkins job on main for all components, every check in a pinned container](0057-one-main-only-jenkins-job-and-checks-in-pinned-containers.md) | Accepted |
+| 058 | [Promotion: Jenkins commits the tags straight to main, waits on Argo CD, one approval](0058-promotion-by-jenkins-commits-to-main.md) | Proposed |

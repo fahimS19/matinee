@@ -407,10 +407,10 @@ flowchart LR
 
 1. Pull request → the engineer reviews and merges it. Branches are not built (ADR-057); run the service's tests locally first.
 2. Merge to `main` → Jenkins (job `services`, `ci/pipelines/services.Jenkinsfile`, ADR-057) runs **gitleaks** over the commits since its last successful build, then **lint, unit tests, Semgrep, Docker build, Trivy** (report only) for each service whose tag is not in ECR yet, and pushes `…-ecr-<service>:<git-short-sha>` to ECR (tags immutable; the tag is the last commit that changed the service's folder). Every tool runs in its own pinned container.
-3. Jenkins commits the new tag into `deploy/apps/<service>/overlays/dev/kustomization.yaml` (`refs #<ticket> deploy <service> <sha> to dev`).
-4. Argo CD in DEV sees Git ≠ cluster and syncs. Jenkins waits for the rollout to be healthy, then runs smoke tests against DEV.
-5. Jenkins `input` step: **"Deploy <service> <sha> to PROD?"** → approver clicks Proceed.
-6. Jenkins commits the **same tag** into the prod overlay (`deploy(prod): …`).
+3. Jenkins commits the new tags into `deploy/apps/<service>/overlays/dev/kustomization.yaml` and pushes straight to `main` with its deploy key: one commit for all services of the build, `refs #<ticket> deploy dev <service> <sha>[, …]` (ADR-058).
+4. Argo CD in DEV sees Git ≠ cluster and syncs. Jenkins reads the Argo CD Application (read-only Role in `argocd`) until it lists the new image and is Synced + Healthy (max 15 min), then smoke-tests DEV through the gateway: `GET /` 200 (frontend), `/api/catalog/movies` 200, `/api/users/me` and `/api/booking/bookings` 401 without a token; services without a route rely on Healthy.
+5. Jenkins `input` step: **"Deploy <service> <sha>[, …] to PROD?"** → approver clicks Deploy to PROD (30 min, then the build aborts and PROD is unchanged).
+6. Jenkins commits the **same tags** into the prod overlays (`refs #<ticket> deploy prod …`).
 7. Argo CD in PROD syncs; Argo Rollouts runs a canary **20 % → 50 % → 100 %** with Prometheus analysis (error rate, p95 latency) between steps. For services behind the gateway it moves traffic by changing the weights in the service's `HTTPRoute` (Gateway API plugin); payment-svc and notification-svc use a replica-based canary. Failure → automatic abort and all traffic back to the stable version. Afterwards `git revert` the prod commit so Git matches.
 
 Rules:

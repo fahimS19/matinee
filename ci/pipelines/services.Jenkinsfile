@@ -5,7 +5,12 @@
 //   1. find the components that need work;
 //   2. gitleaks over the commits this build brings (once, not per component);
 //   3. per component: lint + unit tests -> Semgrep -> docker build -> Trivy
-//      -> push to ECR.
+//      -> push to ECR;
+//   4. promotion (#661169, ADR-019, ADR-058): commit the new tags to the DEV
+//      overlays, wait until Argo CD runs them in DEV, smoke-test DEV through
+//      the gateway, ask for approval, then commit the same tags to the PROD
+//      overlays. Jenkins changes environments only through Git: it never runs
+//      kubectl against PROD and never writes to the DEV cluster.
 //
 // Which components run: the ones whose image tag is not in ECR yet. Tag =
 // 7-character id of the last commit that changed the folder; ECR tags are
@@ -95,7 +100,63 @@ def dockerRun(String image, String entrypoint, String workdir, String args, List
   """
 }
 
+// Smoke test per component after it runs in DEV: one request through the DEV
+// gateway and the status code that proves the new pods answer. A protected
+// route without a token must give 401. payment-svc, notification-svc and
+// data-generator have no route; for them "Healthy in Argo CD" is the check.
+def smokeTests = [
+  'frontend'   : [path: '/',                     code: '200'],
+  'user-svc'   : [path: '/api/users/me',         code: '401'],
+  'catalog-svc': [path: '/api/catalog/movies',   code: '200'],
+  'booking-svc': [path: '/api/booking/bookings', code: '401'],
+]
+
+// GitHub's SSH host key, the same one casc.yaml pins for Jenkins' own checkout.
+def githubHostKey = 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl'
+
+// Sets newTag in each release's overlay of one environment and pushes one
+// commit to main, e.g. "refs #661168 deploy dev user-svc 3ccd8b8". The ticket
+// is the one of the commit that changed the component (fallback: #661169).
+// Pushing straight to main is allowed for the deploy key (ADR-058); the next
+// poll of the services job then builds nothing, because no service folder
+// changed. No commit when the overlays already have these tags (a re-run).
+def commitTags(String envName, List releases, String hostKey) {
+  def files = releases.collect { "deploy/apps/${it.name}/overlays/${envName}/kustomization.yaml" }
+  def tickets = []
+  for (r in releases) {
+    if (!tickets.contains(r.ticket)) { tickets << r.ticket }
+  }
+  def message = "refs #${tickets.join(', #')} deploy ${envName} " +
+                releases.collect { "${it.name} ${it.tag}" }.join(', ')
+  def edits = releases.collect { r ->
+    def file = "deploy/apps/${r.name}/overlays/${envName}/kustomization.yaml"
+    // Replace the value of the one newTag line, then check it really changed.
+    "sed -i -E 's/^( *newTag: ).*/\\1\"${r.tag}\"/' ${file}\n" +
+    "grep -q 'newTag: \"${r.tag}\"' ${file}"
+  }.join('\n')
+  writeFile file: '.ci/known_hosts', text: hostKey + '\n'
+  withCredentials([sshUserPrivateKey(credentialsId: 'github-deploy-key', keyFileVariable: 'GIT_KEY')]) {
+    sh """
+      set -eu
+      export GIT_SSH_COMMAND="ssh -i \$GIT_KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=\$PWD/.ci/known_hosts"
+      # Start from the newest main: it may have moved while this build ran.
+      git fetch -q origin main
+      git checkout -q --detach FETCH_HEAD
+      ${edits}
+      git add ${files.join(' ')}
+      if git diff --cached --quiet; then
+        echo "${envName}: overlays already have these tags, nothing to commit"
+      else
+        git -c user.name=jenkins -c user.email=jenkins@matinee.local commit -q -m '${message}'
+        git push -q origin HEAD:refs/heads/main
+        echo "${envName}: pushed \$(git rev-parse --short=7 HEAD): ${message}"
+      fi
+    """
+  }
+}
+
 def toBuild = []   // component names, filled in by the first stage
+def releases = []  // [name, tag, ticket] of the pushed components, for promotion
 
 pipeline {
   agent any
@@ -110,6 +171,10 @@ pipeline {
     // docker login writes its token here, inside this build's workspace,
     // and the post step deletes it.
     DOCKER_CONFIG = "${WORKSPACE}@tmp/docker"
+    // DEV cluster, read only for this job: Argo CD Applications (ADR-058).
+    KUBECONFIG = '/run/secrets/kubeconfig'
+    // The DEV gateway (http://matinee.local) on the VM's host-only address.
+    DEV_GATEWAY = 'http://192.168.56.10'
   }
   stages {
     stage('Find changed components') {
@@ -203,11 +268,84 @@ pipeline {
                     docker image rm "\$registry/trainee-30246-matinee-ecr-${name}:${c.tag}"
                   """
                 }
+                // Ticket of the commit that changed the folder ("refs #<id> ...").
+                def ticket = sh(returnStdout: true,
+                                script: "git log -1 --format=%s -- ${c.folder} | sed -n 's/^refs #\\([0-9]*\\).*/\\1/p'").trim()
+                releases << [name: name, tag: c.tag, ticket: ticket ?: '661169']
               } finally {
                 sh "rm -f .ci/image.tar; docker image rm ${image} > /dev/null 2>&1 || true"
               }
             }
           }
+        }
+      }
+    }
+
+    stage('Deploy to DEV') {
+      when { expression { releases.size() > 0 } }
+      steps {
+        script {
+          commitTags('dev', releases, githubHostKey)
+
+          // Argo CD polls Git every ~3 min. Done when each Application runs the
+          // new image and is Synced and Healthy (a Rollout is Healthy only once
+          // all its pods run the new version).
+          timeout(time: 15, unit: 'MINUTES') {
+            for (r in releases) {
+              def wanted = "trainee-30246-matinee-ecr-${r.name}:${r.tag}"
+              waitUntil(initialRecurrencePeriod: 15000, quiet: true) {
+                def state = sh(returnStdout: true, script:
+                  "kubectl -n argocd get application ${r.name} -o jsonpath='{.status.summary.images} {.status.sync.status} {.status.health.status}'").trim()
+                return state.contains(wanted) && state.endsWith(' Synced Healthy')
+              }
+              echo "${r.name}: DEV runs ${r.tag}, Synced and Healthy"
+            }
+          }
+
+          // A few tries: the gateway may need a moment to see the new pods.
+          for (r in releases) {
+            def t = smokeTests[r.name]
+            if (!t) {
+              echo "${r.name}: no HTTP route, Healthy in Argo CD is the check"
+              continue
+            }
+            sh """
+              set -eu
+              for i in 1 2 3 4 5; do
+                code=\$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "\$DEV_GATEWAY${t.path}" || true)
+                echo "${r.name}: GET ${t.path} -> \$code (want ${t.code})"
+                [ "\$code" = "${t.code}" ] && exit 0
+                sleep 5
+              done
+              exit 1
+            """
+          }
+        }
+      }
+    }
+
+    // The only manual step. The build waits here and keeps its executor, so the
+    // next services build queues behind it (disableConcurrentBuilds). No answer
+    // in 30 min aborts the build: DEV keeps the new version, PROD is unchanged.
+    stage('Approve PROD') {
+      when { expression { releases.size() > 0 } }
+      steps {
+        script {
+          def summary = releases.collect { "${it.name} ${it.tag}" }.join(', ')
+          timeout(time: 30, unit: 'MINUTES') {
+            input(message: "Deploy ${summary} to PROD?", ok: 'Deploy to PROD')
+          }
+        }
+      }
+    }
+
+    // Same tags, so PROD pulls the very images that passed DEV (ADR-019).
+    // Argo CD in PROD picks the commit up by itself; Jenkins cannot see PROD.
+    stage('Deploy to PROD') {
+      when { expression { releases.size() > 0 } }
+      steps {
+        script {
+          commitTags('prod', releases, githubHostKey)
         }
       }
     }
