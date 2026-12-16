@@ -1,0 +1,21 @@
+# ADR-059 PROD logs: Fluent Bit chart to CloudWatch Logs, groups made by Terraform
+
+- **Problem:**
+  - #661174: PROD logs must survive a server loss and be searchable in one place (ARCHITECTURE.md §7), with 7-day retention, on a server that already uses ~78 % of its memory.
+- **Options:**
+  - Collector: (a) the official Fluent Bit Helm chart as a DaemonSet, through Argo CD; (b) the CloudWatch agent; (c) no collector, only `kubectl logs`.
+  - Log groups: (d) Terraform makes one group per component with the retention, Fluent Bit only writes; (e) Fluent Bit creates groups (`auto_create_group`).
+  - Which logs: (f) only our six components in namespace `matinee`; (g) every container on the node.
+- **Decision:** (a) + (d) + (f), PROD only.
+  - Chart `fluent-bit` 0.59.0 (Fluent Bit 5.2.1, image from Docker Hub pinned by digest), Application `fluent-bit` in `deploy/argocd/prod/platform.yaml`, namespace `monitoring`.
+  - Groups `/trainee-30246/matinee/<container>` for frontend, user-svc, catalog-svc, booking-svc, payment-svc, notification-svc, plus `/trainee-30246/matinee/fluent-bit` as the fallback; `retention_in_days = 7` (`infra/terraform/prod/logs.tf`). One stream per pod.
+  - Credentials: the instance role through IMDS (hop limit 2); role-ec2 already may write to `/trainee-30246/matinee/*`.
+  - JSON log lines are merged into fields, so `request_id` is searchable in Logs Insights.
+- **Why:**
+  - (a) is light (~20–40 MiB) and already planned (ADR-021, ARCHITECTURE §9); (b) is heavier and less used with Kubernetes; (c) loses the logs with the server.
+  - (d) keeps retention in code and needs no `logs:PutRetentionPolicy` for the instance role; with (e) groups would keep logs forever.
+  - (f) keeps CloudWatch ingestion (and cost) to what the task needs; data stores, Argo CD and the data generator stay in `kubectl logs`.
+- **Consequences:**
+  - The container runs as root (the node's log files are root-only) but with no capabilities, no privilege escalation and a read-only root filesystem; read positions are kept in the host folder `/var/lib/fluent-bit`.
+  - A new component needs its group in `logs.tf` and its path in the Fluent Bit input, or its lines are not shipped.
+  - DEV has no Fluent Bit; its logs stay in `kubectl logs`.

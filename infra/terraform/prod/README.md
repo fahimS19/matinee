@@ -13,6 +13,7 @@ The PROD stack: network (#661148), server, volumes and IAM roles (#661149), ECR 
 | `ecr.tf` | one repository `-ecr-<component>` per component (8), tags immutable, scan on push |
 | `ssm.tf` | 12 SecureString parameters `/trainee-30246/matinee/<name>` with the placeholder `change-me`; real values set with `aws ssm put-parameter --overwrite`, kept by `ignore_changes = [value]` (no secret in code or state) |
 | `scheduler.tf` | group `-schedgroup-main` (tagged) and the schedules `-sched-start` 09:00 / `-sched-stop` 19:00, Mon–Fri, Asia/Dhaka, calling `ec2:StartInstances` / `StopInstances` as `role-scheduler` (ADR-056); times are the variables `start_cron` / `stop_cron` |
+| `logs.tf` | CloudWatch log groups `/trainee-30246/matinee/<container>` (6 components + `fluent-bit` fallback), 7-day retention; Fluent Bit only writes to them (ADR-059) |
 | `outputs.tf` | VPC, subnet, security group and instance IDs; role ARNs; ECR repository URLs |
 
 The state bucket comes from [state-bootstrap](../state-bootstrap/README.md) and must exist first.
