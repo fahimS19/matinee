@@ -468,7 +468,7 @@ Done when: One code change is shown going to PROD through the pipeline, and a ba
 
 #### Task 1 — Write the shared Jenkins pipeline with tests and security checks · #661168
 
-`Task 1 · parent: Epic 3 › Story 1 · 14 Dec → 14 Dec · 4 h`
+`Task 1 · parent: Epic 3 › Story 1 · 14 Dec → 15 Dec · 4 h`
 
 ```text
 Goal: Every change is checked before it can become an image.
@@ -478,7 +478,7 @@ Done when: A pull request runs the checks for its service only; a planted test s
 
 #### Task 2 — Promote the same image from DEV to PROD with approval · #661169
 
-`Task 2 · parent: Epic 3 › Story 1 · 15 Dec → 15 Dec · 4 h`
+`Task 2 · parent: Epic 3 › Story 1 · 15 Dec → 16 Dec · 4 h`
 
 ```text
 Goal: PROD runs exactly the build that passed DEV, and only after my approval (ADR-019).
@@ -488,7 +488,7 @@ Done when: One change reaches PROD with a single Proceed click, and Git history 
 
 #### Task 3 — Release with an Argo Rollouts canary and automatic analysis · #661170
 
-`Task 3 · parent: Epic 3 › Story 1 · 15 Dec → 15 Dec · 4 h`
+`Task 3 · parent: Epic 3 › Story 1 · 15 Dec → 17 Dec · 4 h`
 
 ```text
 Goal: A new version gets a small share of traffic first and is promoted only if it behaves (ADR-017).
@@ -518,7 +518,7 @@ Done when: Grafana shows rate, errors and duration for every service in both clu
 
 #### Task 1 — Install the monitoring stack and Grafana dashboards · #661173
 
-`Task 1 · parent: Epic 3 › Story 2 · 14 Dec → 14 Dec · 4 h`
+`Task 1 · parent: Epic 3 › Story 2 · 14 Dec → 17 Dec · 4 h`
 
 ```text
 Goal: Metrics for every service and the server are collected and shown (ADR-021).
