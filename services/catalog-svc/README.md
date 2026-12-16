@@ -141,3 +141,7 @@ npm run lint
 `Dockerfile`: the build stage (`node:24.23.0-alpine3.24`) runs `npm ci`, `npm run build`, `npm prune --omit=dev`; the runtime (same base) has only `dist/`, production `node_modules` and `package.json`, runs as user `node` (uid 1000) on a read-only root FS, and starts with `node dist/server.js` (not `npm start`: npm writes to `$HOME`). `HEALTHCHECK`: busybox `wget` on `/readyz`.
 
 The seed is the same image with `node dist/seed.js`: the `catalog-seed` one-shot in docker compose, which catalog-svc waits for. In compose the login is `catalog_svc` (`readWrite` on `catalog` only, ADR-043): `MONGODB_URI=mongodb://catalog_svc:…@mongo:27017/catalog?authSource=catalog`.
+
+## Deployment
+
+A merge to `main` that changes this folder gives catalog-svc a new image tag. Jenkins (job `services`) checks, builds and pushes it to ECR, commits the tag to `deploy/apps/catalog-svc/overlays/dev`, waits until DEV runs it and passes the smoke test (`GET /api/catalog/movies` → 200), then asks for approval and commits the same tag to the PROD overlay (ADR-019, ADR-058).
