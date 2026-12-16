@@ -528,13 +528,15 @@ Done when: All targets are up in Prometheus and every dashboard shows live data 
 
 #### Task 2 — Ship the logs to CloudWatch with Fluent Bit · #661174
 
-`Task 2 · parent: Epic 3 › Story 2 · 17 Dec → 17 Dec · 1 h`
+`Task 2 · parent: Epic 3 › Story 2 · 16 Dec → 16 Dec · 1 h`
 
 ```text
 Goal: PROD logs survive a server loss and can be searched in one place.
 Approach: Fluent Bit (pinned chart) sends container logs to CloudWatch Logs /trainee-30246/matinee/<service>, 7-day retention set by Terraform, using the instance role.
 Done when: A request id from the frontend can be found in the booking-svc log group in CloudWatch.
 ```
+
+Note 16 Dec: moved from 17 to 16 Dec and done a day early. It needs no Prometheus, and role-ec2 and Argo CD in PROD were already in place (ADR-059). Resolved 16 Dec, 1 h.
 
 ### Story 3 — Alerts fire before customers notice · #661175
 
