@@ -6,7 +6,7 @@
 # Sync waves (each wave waits until the previous one is Healthy):
 #   -3 controllers (External Secrets, Argo Rollouts)   -2 namespaces + Gateway
 #   -1 secrets (ClusterSecretStore + ExternalSecrets)   0 data stores
-#    2 our services (apps.yaml)
+#    2 our services (apps.yaml); Fluent Bit (PROD only) in wave 0
 ---
 # External Secrets Operator (ADR-020, ADR-053): copies the SSM parameters into
 # Secrets with the instance role. Namespace "platform" is made by install-k3s.sh.
@@ -158,4 +158,89 @@ spec:
     namespace: data
   syncPolicy:
     automated: { prune: true, selfHeal: true }
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
+---
+# Fluent Bit (#661174, ADR-059): sends the PROD containers' logs to CloudWatch
+# Logs /trainee-30246/matinee/<container>, with the instance role (IMDS, hop
+# limit 2). The groups and their 7-day retention come from Terraform (logs.tf);
+# Fluent Bit never creates one. PROD only: DEV logs stay in `kubectl logs`.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: fluent-bit
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  project: default
+  source:
+    repoURL: https://fluent.github.io/helm-charts
+    chart: fluent-bit
+    targetRevision: 0.59.0 # Fluent Bit 5.2.1
+    helm:
+      releaseName: fluent-bit
+      valuesObject:
+        image:
+          repository: docker.io/fluent/fluent-bit
+          tag: 5.2.1
+          digest: sha256:8db4e4fc1009fd6dabac7e6a3366ad006ca0c3a140ea938db79044d52964943d
+        testFramework: { enabled: false } # its test Pod uses busybox:latest
+        # Root is needed to read the node's log files (root-owned, 0640); the
+        # container gets no capabilities and a read-only root filesystem.
+        securityContext:
+          runAsUser: 0
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities: { drop: [ALL] }
+        resources:
+          requests: { cpu: 10m, memory: 24Mi }
+          limits: { cpu: 100m, memory: 96Mi }
+        # k3s runs containerd: only /var/log is needed (no Docker folder,
+        # no journal). /var/lib/fluent-bit keeps the read positions across restarts.
+        daemonSetVolumes:
+          - name: varlog
+            hostPath: { path: /var/log }
+          - name: positions
+            hostPath: { path: /var/lib/fluent-bit, type: DirectoryOrCreate }
+        daemonSetVolumeMounts:
+          - { name: varlog, mountPath: /var/log, readOnly: true }
+          - { name: positions, mountPath: /var/lib/fluent-bit }
+        config:
+          # Only our six components; file names are <pod>_<namespace>_<container>-<id>.log.
+          inputs: |
+            [INPUT]
+                Name tail
+                Path /var/log/containers/*_matinee_frontend-*.log,/var/log/containers/*_matinee_user-svc-*.log,/var/log/containers/*_matinee_catalog-svc-*.log,/var/log/containers/*_matinee_booking-svc-*.log,/var/log/containers/*_matinee_payment-svc-*.log,/var/log/containers/*_matinee_notification-svc-*.log
+                multiline.parser cri
+                Tag kube.*
+                DB /var/lib/fluent-bit/tail.db
+                Mem_Buf_Limit 5MB
+                Skip_Long_Lines On
+          # Adds pod and container names; Merge_Log turns our JSON log lines into
+          # fields, so request_id can be searched in CloudWatch Logs Insights.
+          filters: |
+            [FILTER]
+                Name kubernetes
+                Match kube.*
+                Merge_Log On
+                Keep_Log Off
+                Labels Off
+                Annotations Off
+          outputs: |
+            [OUTPUT]
+                Name cloudwatch_logs
+                Match kube.*
+                region us-east-1
+                log_group_name /trainee-30246/matinee/fluent-bit
+                log_group_template /trainee-30246/matinee/$kubernetes['container_name']
+                log_stream_prefix unmatched-
+                log_stream_template $kubernetes['pod_name']
+                auto_create_group Off
+                Retry_Limit 5
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true]
     retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
