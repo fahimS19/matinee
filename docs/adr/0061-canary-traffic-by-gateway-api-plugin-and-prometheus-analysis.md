@@ -1,0 +1,35 @@
+# ADR-061 Canary: HTTPRoute weights by the Gateway API plugin, Prometheus checks per step
+
+- **Problem:**
+  - #661170: ADR-017 decided on a canary 20 % → 50 % → 100 % with Prometheus analysis and HTTPRoute weights. Until now each step only waited 30 s. With 1–2 replicas, "20 %" was really 0 % or 50–100 %, depending on pod count. Nothing checked the new version.
+  - The implementation needs choices ADR-017 does not make: how the plugin is installed, what rights it gets, which metrics and limits decide, and what happens with little traffic.
+- **Options:**
+  - Plugin install: (a) download the release binary at controller start, pinned by version and SHA-256; (b) an init container that copies the binary from an image (`file://` location).
+  - Plugin rights: (c) the plugin example's ClusterRole (`*` on everything); (d) a Role in `matinee` for `httproutes` only.
+  - Latency limit: (e) the 500 ms SLO; (f) a "clearly broken" limit of 2.5 s.
+- **Decision:** (a), (d), (f).
+  - Plugin `argoproj-labs/gatewayAPI` v0.18.0, `gatewayapi-plugin-linux-amd64`, SHA-256 from the GitHub release digest. It is registered in ConfigMap `argo-rollouts-config` (patch in `deploy/platform/argo-rollouts`). The controller memory limit goes from 192 to 256 MiB (request 64 → 96), because the plugin runs as a child process in the same container.
+  - New Argo CD Application `canary-analysis` (wave 1, both clusters), `deploy/platform/canary-analysis`:
+    - Role + RoleBinding `argo-rollouts-gatewayapi`: get/list/watch/update/patch on `httproutes`, namespace `matinee` only.
+    - AnalysisTemplate `http-canary` (user, catalog, booking, payment) with two metrics:
+      - error rate: share of 5xx answers, at most 5 %;
+      - p95 latency: at most 2.5 s.
+    - AnalysisTemplate `notification-canary`: the share of `notifications_total{result="failed"}`, at most 5 %.
+    - Both templates select only the canary pods (`rollouts_pod_template_hash` = the Rollout's `podTemplateHashValue: Latest`), leave out `/healthz`, `/readyz` and `/metrics`, and measure 3 times, 30 s apart, after a 30 s wait. `failureLimit: 1`, so the second bad measurement aborts.
+  - Minimum sample: with fewer than 20 requests (or messages) in the 2-minute window, the query returns 0 and the measurement passes.
+  - Rollouts:
+    - frontend, user-svc, catalog-svc and booking-svc: `trafficRouting.plugins.argoproj-labs/gatewayAPI` on their HTTPRoute.
+    - steps: `setWeight 20` → analysis → `setWeight 50` → analysis → 100 %. payment-svc and notification-svc follow the same steps without traffic routing (share by pod count).
+    - frontend (nginx, no `/metrics`) keeps 30 s pauses instead of analysis.
+  - Argo CD: the four routed Applications also ignore `.spec.rules[].backendRefs[].weight` on HTTPRoutes (`jqPathExpressions`, with the existing `RespectIgnoreDifferences=true`).
+- **Why:**
+  - (a) is the documented way and needs no extra image. Its cost: the controller downloads ~74 MiB at every container start, including the DEV restarts. (b) would avoid that, but the plugin image has no shell to copy with.
+  - (d) is least privilege: the plugin changes only weights of our routes. HTTPRoutes without header routing need no ConfigMap rights (plugin source v0.18.0, `RemoveManagedRoutes`).
+  - (f): the SLO is a 7-day goal watched by burn-rate alerts (#661177). A 2-minute canary gate must not fail good releases. Measured on DEV on 17 Dec: user-svc p95 1.6 s (bcrypt at login), `POST /api/booking/bookings` ~1 s. 2.5 s is a histogram bucket edge, so the check is exact: at most 5 % of requests may take longer than 2.5 s.
+  - Minimum sample: DEV had 1 transient 503 in ~90 booking requests over 6 h. In a canary with 5 requests, that one error would read as 20 % and abort a good release.
+- **Consequences:**
+  - Good releases take ~3 min longer per service (two analysis steps of ~1.5 min instead of two 30 s pauses). This is within Jenkins' 15-minute wait for Synced + Healthy (ADR-058).
+  - With normal traffic (data generator: 5 bookings every 30 min), the canary rarely reaches 20 requests in 2 minutes, so the checks mostly pass for lack of data. They judge a release only under load. The bad-release demo (#661171) and the load test send that load.
+  - A failed analysis leaves the Rollout `Degraded` (aborted, all traffic on stable). Argo CD shows the Application Degraded until Git is reverted (#661171).
+  - The plugin and its digest must be updated together. Updating Argo Rollouts must check plugin compatibility.
+  - Extends ADR-017 (which stays Accepted) and uses the scrape labels of ADR-060.

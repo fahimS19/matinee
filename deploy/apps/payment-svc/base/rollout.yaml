@@ -1,7 +1,7 @@
 # payment-svc: Mock payment with idempotency key (Python); internal only, no HTTPRoute.
 # A Rollout is Argo Rollouts' version of a Deployment: same pod template, plus
-# a release strategy. Until Phase 3 the canary has no traffic routing and no
-# metric analysis: each step only waits (ADR-017).
+# a release strategy. No HTTPRoute, so the canary share is by pod count, with
+# a Prometheus check after each step (ADR-017, ADR-061).
 apiVersion: argoproj.io/v1alpha1
 kind: Rollout
 metadata:
@@ -17,11 +17,24 @@ spec:
       app.kubernetes.io/name: payment-svc
   strategy:
     canary:
+      # After each step Prometheus must find the new pods healthy (template
+      # http-canary, deploy/platform/canary-analysis); a failed check
+      # aborts the release and the new pods are scaled down.
       steps:
         - setWeight: 20
-        - pause: { duration: 30s }
+        - analysis:
+            templates: [{ templateName: http-canary }]
+            args:
+              - { name: service, value: payment-svc }
+              - name: canary-hash
+                valueFrom: { podTemplateHashValue: Latest }
         - setWeight: 50
-        - pause: { duration: 30s }
+        - analysis:
+            templates: [{ templateName: http-canary }]
+            args:
+              - { name: service, value: payment-svc }
+              - name: canary-hash
+                valueFrom: { podTemplateHashValue: Latest }
   template:
     metadata:
       labels:

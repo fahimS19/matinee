@@ -1,7 +1,8 @@
 # frontend: Customer UI: the built React app served by nginx-unprivileged.
 # A Rollout is Argo Rollouts' version of a Deployment: same pod template, plus
-# a release strategy. Until Phase 3 the canary has no traffic routing and no
-# metric analysis: each step only waits (ADR-017).
+# a release strategy: canary 20 % -> 50 % -> 100 % of the traffic, moved by the
+# weights in the HTTPRoute (ADR-017, ADR-061). nginx has no /metrics, so each
+# step only waits; the API services behind it are checked by Prometheus.
 apiVersion: argoproj.io/v1alpha1
 kind: Rollout
 metadata:
@@ -19,6 +20,13 @@ spec:
     canary:
       stableService: frontend
       canaryService: frontend-canary
+      # The Gateway API plugin sets the stable/canary weights in HTTPRoute
+      # frontend at each setWeight; Argo CD ignores those weights.
+      trafficRouting:
+        plugins:
+          argoproj-labs/gatewayAPI:
+            httpRoute: frontend
+            namespace: matinee
       steps:
         - setWeight: 20
         - pause: { duration: 30s }

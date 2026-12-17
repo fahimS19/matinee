@@ -6,7 +6,7 @@
 # Sync waves (each wave waits until the previous one is Healthy):
 #   -3 controllers (External Secrets, Argo Rollouts)   -2 namespaces + Gateway
 #   -1 secrets (ClusterSecretStore + ExternalSecrets)   0 data stores
-#    1 monitoring   2 our services (apps.yaml); Fluent Bit (PROD only) in wave 0
+#    1 monitoring, canary analysis   2 our services (apps.yaml); Fluent Bit (PROD only) in wave 0
 ---
 # External Secrets Operator (ADR-020, ADR-053): copies the SSM parameters into
 # Secrets with the instance role. Namespace "platform" is made by install-k3s.sh.
@@ -57,7 +57,8 @@ spec:
     syncOptions: [ServerSideApply=true, RespectIgnoreDifferences=true]
     retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
 ---
-# Argo Rollouts controller (ADR-017): runs our Rollouts.
+# Argo Rollouts controller (ADR-017) with the Gateway API traffic-router
+# plugin (ADR-061): runs our Rollouts and moves their HTTPRoute weights.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -275,4 +276,27 @@ spec:
   syncPolicy:
     automated: { prune: true, selfHeal: true }
     syncOptions: [CreateNamespace=true]
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
+---
+# What Argo Rollouts needs in namespace matinee for a canary (#661170, ADR-061):
+# the AnalysisTemplates (Prometheus checks) and the Role that lets the Gateway
+# API plugin change our HTTPRoutes' weights. Before our services (wave 2).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: canary-analysis
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:fahimS19/matinee.git
+    targetRevision: main
+    path: deploy/platform/canary-analysis
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: matinee
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
     retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }

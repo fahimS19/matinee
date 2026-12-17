@@ -156,7 +156,7 @@ IAM user (boundary + 5 tags): `trainee-30246-matinee-user-ci`, used by Jenkins w
 | `data` | PostgreSQL, MongoDB, Redis, RabbitMQ (own StatefulSets, official images, pinned), backup CronJobs (ADR-013) |
 | `monitoring` | Prometheus, Alertmanager, node-exporter, kube-state-metrics, Fluent Bit (PROD). No Grafana in the clusters (ADR-044) |
 | `argocd` | Argo CD (trimmed) |
-| `argo-rollouts` | Argo Rollouts controller |
+| `argo-rollouts` | Argo Rollouts controller + Gateway API traffic-router plugin |
 | `platform` | `matinee-gateway`, External Secrets (PROD); the DEV Sealed Secrets controller runs in `kube-system` |
 
 - **Gateway (ADR-034):** Traefik bundled with k3s is the controller; routing is written with the Kubernetes Gateway API. One `Gateway` `matinee-gateway`; one `HTTPRoute` per public service (`/`, `/api/users`, `/api/catalog`, `/api/booking`). PROD adds an HTTPS listener with a self-signed certificate made at bootstrap and redirects HTTP → HTTPS (ADR-027).
@@ -185,7 +185,7 @@ flowchart LR
 3. Jenkins commits the tag to the DEV overlay; Argo CD DEV syncs; Jenkins waits for health and runs smoke tests.
 4. Approval step in Jenkins ("Deploy <service> <sha> to PROD?").
 5. Jenkins commits the **same tag** to the PROD overlay; Argo CD PROD syncs.
-6. Argo Rollouts canary 20 % → 50 % → 100 % with Prometheus analysis (error rate, p95 latency). Public services shift traffic with HTTPRoute weights; internal services use replica-based canary. Failure → automatic abort back to the stable version; then `git revert` of the PROD commit (ADR-016, 017).
+6. Argo Rollouts canary 20 % → 50 % → 100 % with Prometheus analysis after each step, on the canary pods only: 5xx share ≤ 5 %, p95 latency ≤ 2.5 s (notification-svc: failed messages ≤ 5 %), judged once there are 20 requests in 2 min (ADR-061). Public services shift traffic with HTTPRoute weights; internal services use replica-based canary. Failure → automatic abort back to the stable version; then `git revert` of the PROD commit (ADR-016, 017).
 
 Rules: Jenkins never runs `kubectl` against PROD; PROD changes only through Git; Argo CD auto-sync with self-heal and prune; deploy-only commits trigger no build.
 
@@ -293,6 +293,7 @@ Local measurement before that: the whole app with its data stores uses ~530 MiB.
 | Gateway API CRDs | v1.6.3, standard channel, installed by `install-k3s.sh` (k3s's own chart skipped, ADR-055) |
 | Argo CD | v3.6.4 (Helm chart 10.20.6, installed as a k3s HelmChart) |
 | Argo Rollouts | v1.10.2 |
+| Argo Rollouts Gateway API plugin | v0.18.0 (binary SHA-256 pinned) |
 | External Secrets Operator (PROD) | Helm chart 2.15.0 |
 | Sealed Secrets (DEV) | Helm chart 2.22.0 (controller 0.41.2) |
 | ECR credential provider (PROD) | v1.37.1 |

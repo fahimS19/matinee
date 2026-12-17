@@ -12,3 +12,4 @@ images:
     newTag: v1.10.2@sha256:2a395642ea411ae7b09274a560c3934b16134dfe36f5ffaaa6054c8a21a2eecf
 patches:
   - path: controller-resources.yaml
+  - path: traffic-router-plugin.yaml # Gateway API plugin (#661170)
