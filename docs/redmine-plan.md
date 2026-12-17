@@ -564,7 +564,7 @@ Approach: Terraform SNS topic trainee-30246-matinee-sns-alerts with my email sub
 Done when: The SNS subscription is confirmed, and scaling booking-svc to zero sends an alert email within minutes, and a resolved message after it comes back.
 ```
 
-Note 17 Dec: written as planned (ADR-062). The email address is a Terraform variable in the ignored `terraform.tfvars`, not in Git. Alertmanager publishes with the server's role (no key). Because our services are Argo Rollouts, "booking-svc scaled to zero" is caught by a rule that compares the Service with the pods answering `/metrics` (ServiceNotServing); the test pauses Argo CD auto-sync first, or self-heal would bring the pods back before the alert fires.
+Note 17 Dec: written as planned (ADR-062). The email address is a Terraform variable in the ignored `terraform.tfvars`, not in Git. Alertmanager publishes with the server's role (no key). Because our services are Argo Rollouts, "booking-svc scaled to zero" is caught by a rule that compares the Service with the pods answering `/metrics` (ServiceNotServing); the test pauses Argo CD auto-sync first, or self-heal would bring the pods back before the alert fires. Proven in PROD the same evening (PR #61): subscription confirmed; booking-svc scaled to zero → "[FIRING] ServiceNotServing (prod)" email at 14:43 UTC, "RESOLVED" email at 14:48 after it came back.
 
 #### Task 2 — Measure the SLOs with burn-rate alerts · #661177
 
