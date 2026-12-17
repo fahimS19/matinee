@@ -496,6 +496,8 @@ Approach: Install Argo Rollouts (pinned) with the Gateway API plugin. Business s
 Done when: A good release passes all canary steps by itself in PROD and Argo CD stays Synced.
 ```
 
+Note 17 Dec: details in ADR-061 (plugin copied from its pinned image by an init container; checks on the canary pods only, 5xx ≤ 5 %, p95 ≤ 2.5 s, judged from 20 requests in 2 min). Resolved 17 Dec, 4 h; proven in PROD with catalog-svc `01a3736` (PRs #52–#56).
+
 #### Task 4 — Roll back a bad release without downtime · #661171
 
 `Task 4 · parent: Epic 3 › Story 1 · 17 Dec → 17 Dec · 1.5 h`
