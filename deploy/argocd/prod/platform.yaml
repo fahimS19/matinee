@@ -246,7 +246,7 @@ spec:
     retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
 ---
 # Prometheus, Alertmanager, kube-state-metrics, node-exporter (#661173, ADR-060).
-# Same chart and values as DEV, plus a fixed ClusterIP for the laptop Grafana's
+# Same chart and values as DEV, plus node port 30090 for the laptop Grafana's
 # SSM port forward. ~250 MiB in total, inside the ~1 GiB left on the server.
 apiVersion: argoproj.io/v1alpha1
 kind: Application

@@ -13,6 +13,6 @@ datasources:
     uid: prom-prod
     type: prometheus
     access: proxy
-    # SSM port forward to the PROD Prometheus Service (ClusterIP 10.43.90.90:80).
+    # SSM port forward to the PROD Prometheus node port 30090 (see README.md).
     url: http://localhost:9091
     jsonData: { timeInterval: 30s }

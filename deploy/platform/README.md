@@ -8,7 +8,7 @@ Cluster-wide pieces that are not one of our services: namespaces, the gateway, A
 | `gateway/` | `matinee-gateway` in namespace `platform`: `base` listener http; `prod` adds https with `matinee-tls` |
 | `argo-rollouts/` | Argo Rollouts v1.10.2 release manifest, image pinned by digest, requests/limits; apply with `--server-side` (CRDs too large for client-side) |
 | `mailpit/` | DEV only: Mailpit (SMTP 1025, UI 8025) in namespace `matinee` + HTTPRoute `mailpit.matinee.local` |
-| `monitoring/` | values for the `prometheus` chart 31.3.1 (Application `monitoring`, namespace `monitoring`, ADR-060): `prometheus-values.yaml` (both clusters: retention 3 d, scrape jobs, limits, Alertmanager, kube-state-metrics, node-exporter), `prometheus-values-prod.yaml` (fixed ClusterIP `10.43.90.90` for the SSM port forward); `dev/` HTTPRoute `prometheus.matinee.local` |
+| `monitoring/` | values for the `prometheus` chart 31.3.1 (Application `monitoring`, namespace `monitoring`, ADR-060): `prometheus-values.yaml` (both clusters: retention 3 d, scrape jobs, limits, Alertmanager, kube-state-metrics, node-exporter), `prometheus-values-prod.yaml` (node port 30090 for the SSM port forward; the policy allows only `AWS-StartPortForwardingSession`); `dev/` HTTPRoute `prometheus.matinee.local` |
 | `data/` | kustomization that pulls in the four stores below (the namespace is in `namespaces/`) |
 | `postgres/` | StatefulSet + headless Service; `init-databases.sh` (databases and logins, also used by compose) |
 | `mongo/` | StatefulSet + headless Service; `init-catalog-user.js` (catalog_svc login, also used by compose) |
