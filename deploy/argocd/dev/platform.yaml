@@ -5,7 +5,7 @@
 # Sync waves: the root app creates the lowest wave first and waits until those
 # Applications are Healthy before the next one:
 #   -3 controllers (Sealed Secrets, Argo Rollouts)   -2 namespace + Gateway
-#   -1 secrets   0 data stores   1 Mailpit, Argo CD route   2 our services (apps.yaml)
+#   -1 secrets   0 data stores   1 Mailpit, Argo CD route, monitoring   2 our services (apps.yaml)
 # "retry" makes Argo CD try a failed sync again with growing pauses (up to
 # ~25 min), e.g. while a CRD or a database is still coming up.
 ---
@@ -186,4 +186,42 @@ spec:
     namespace: argocd
   syncPolicy:
     automated: { prune: true, selfHeal: true }
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
+---
+# Prometheus, Alertmanager, kube-state-metrics, node-exporter (#661173, ADR-060).
+# Values from Git (deploy/platform/monitoring); the route makes Prometheus
+# reachable at http://prometheus.matinee.local for the laptop Grafana (ADR-044).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monitoring
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: default
+  sources:
+    - repoURL: https://prometheus-community.github.io/helm-charts
+      chart: prometheus
+      targetRevision: 31.3.1 # Prometheus v3.17.0
+      helm:
+        releaseName: prometheus
+        valueFiles:
+          - $values/deploy/platform/monitoring/prometheus-values.yaml
+    - repoURL: git@github.com:fahimS19/matinee.git
+      targetRevision: main
+      ref: values
+    - repoURL: git@github.com:fahimS19/matinee.git
+      targetRevision: main
+      path: deploy/platform/monitoring/dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true]
+    # The gateway only accepts routes from namespaces with this label (ADR-034).
+    managedNamespaceMetadata:
+      labels:
+        matinee.io/gateway-access: "true"
     retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }

@@ -1,0 +1,135 @@
+# Values for the prometheus-community "prometheus" chart, shared by DEV and PROD
+# (#661173, ADR-060). prometheus-values-prod.yaml adds what differs in PROD.
+#
+# Installed: Prometheus server, Alertmanager, kube-state-metrics, node-exporter.
+# Not installed: Pushgateway, the Prometheus Operator and Grafana (Grafana runs
+# on the laptop, ADR-044). Scrape jobs are written out below, so every series
+# Prometheus keeps can be traced to one job.
+
+server:
+  retention: 3d # ARCHITECTURE.md §7
+  global:
+    scrape_interval: 30s
+    scrape_timeout: 10s
+    evaluation_interval: 30s
+  persistentVolume:
+    size: 2Gi # local-path; 3 days of this cluster's series need a few hundred MiB
+  resources:
+    requests: { cpu: 50m, memory: 160Mi }
+    limits: { cpu: 500m, memory: 384Mi }
+
+configmapReload:
+  prometheus:
+    resources:
+      requests: { cpu: 5m, memory: 8Mi }
+      limits: { cpu: 50m, memory: 32Mi }
+
+alertmanager:
+  enabled: true
+  persistence:
+    size: 256Mi
+  resources:
+    requests: { cpu: 5m, memory: 24Mi }
+    limits: { cpu: 100m, memory: 64Mi }
+  # Receivers (SNS in PROD, Mailpit in DEV) and the alert rules come with #661176.
+  config:
+    global: {}
+    route:
+      receiver: "null"
+      group_by: [alertname, namespace]
+    receivers:
+      - name: "null"
+
+kube-state-metrics:
+  resources:
+    requests: { cpu: 5m, memory: 24Mi }
+    limits: { cpu: 100m, memory: 96Mi }
+
+prometheus-node-exporter:
+  resources:
+    requests: { cpu: 5m, memory: 16Mi }
+    limits: { cpu: 100m, memory: 48Mi }
+
+prometheus-pushgateway:
+  enabled: false
+
+# The chart's default jobs, each switched on or off on purpose.
+scrapeConfigs:
+  # Prometheus' own metrics.
+  prometheus:
+    enabled: true
+  # API server and kubelet metrics: many series, not used by any dashboard or alert.
+  kubernetes-api-servers:
+    enabled: false
+  kubernetes-nodes:
+    enabled: false
+  # CPU and memory per container (cAdvisor in the kubelet). Only the series the
+  # dashboards use are kept.
+  kubernetes-nodes-cadvisor:
+    enabled: true
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        action: keep
+        regex: container_cpu_usage_seconds_total|container_memory_working_set_bytes|container_cpu_cfs_throttled_periods_total|container_cpu_cfs_periods_total
+  # Services with the prometheus.io/scrape annotation: kube-state-metrics and
+  # node-exporter set it themselves.
+  kubernetes-service-endpoints:
+    enabled: true
+  kubernetes-service-endpoints-slow:
+    enabled: false
+  prometheus-pushgateway:
+    enabled: false
+  kubernetes-services:
+    enabled: false
+  # Annotation-based pod scraping is replaced by the explicit jobs below.
+  kubernetes-pods:
+    enabled: false
+  kubernetes-pods-slow:
+    enabled: false
+
+  # Our five services: GET /metrics on the container port named "http" (8080).
+  # The frontend (nginx) has no /metrics; its health comes from kube-state-metrics.
+  matinee-services:
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces: { names: [matinee] }
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+        action: keep
+        regex: user-svc|catalog-svc|booking-svc|payment-svc|notification-svc
+      - source_labels: [__meta_kubernetes_pod_container_port_name]
+        action: keep
+        regex: http
+      - source_labels: [__meta_kubernetes_pod_phase]
+        action: keep
+        regex: Running
+      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+        target_label: service
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+      - source_labels: [__meta_kubernetes_namespace]
+        target_label: namespace
+      # Tells stable and canary pods apart during an Argo Rollouts release (#661170).
+      - source_labels: [__meta_kubernetes_pod_label_rollouts_pod_template_hash]
+        target_label: rollouts_pod_template_hash
+
+  # RabbitMQ's built-in exporter (port 15692). /metrics/per-object gives one
+  # series per queue, needed for queue depth and the DLQ.
+  rabbitmq:
+    metrics_path: /metrics/per-object
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces: { names: [data] }
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+        action: keep
+        regex: rabbitmq
+      # The pod has two ports (amqp, management), so discovery finds it twice; keep one.
+      - source_labels: [__meta_kubernetes_pod_container_port_name]
+        action: keep
+        regex: amqp
+      - source_labels: [__meta_kubernetes_pod_ip]
+        target_label: __address__
+        replacement: $1:15692
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod

@@ -1,0 +1,18 @@
+# One Prometheus datasource per environment (ADR-044). Every dashboard has a
+# "datasource" drop-down, so the same dashboard shows DEV or PROD.
+apiVersion: 1
+datasources:
+  - name: DEV
+    uid: prom-dev
+    type: prometheus
+    access: proxy
+    url: http://prometheus.matinee.local
+    isDefault: true
+    jsonData: { timeInterval: 30s }
+  - name: PROD
+    uid: prom-prod
+    type: prometheus
+    access: proxy
+    # SSM port forward to the PROD Prometheus Service (ClusterIP 10.43.90.90:80).
+    url: http://localhost:9091
+    jsonData: { timeInterval: 30s }

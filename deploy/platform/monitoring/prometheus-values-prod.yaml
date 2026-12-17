@@ -1,0 +1,8 @@
+# PROD additions to prometheus-values.yaml (#661173, ADR-060).
+
+server:
+  service:
+    # A fixed address in k3s's service range (10.43.0.0/16), so the laptop's
+    # SSM port forward (AWS-StartPortForwardingSessionToRemoteHost) always has
+    # the same target: the server itself can reach ClusterIPs.
+    clusterIP: 10.43.90.90

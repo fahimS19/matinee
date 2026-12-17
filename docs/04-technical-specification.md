@@ -203,7 +203,7 @@ Secrets: database passwords, MongoDB and RabbitMQ logins, JWT key pair, Databric
 
 | Need | Design |
 |---|---|
-| Metrics | Prometheus (3-day retention) scraping every `/metrics`, node-exporter, kube-state-metrics |
+| Metrics | Prometheus (plain `prometheus` chart, ADR-060; 3-day retention, scrape 30 s) in both clusters: our five services' `/metrics`, RabbitMQ, container CPU/memory, node-exporter, kube-state-metrics |
 | Dashboards | Grafana on the engineer's laptop (WSL, Docker), one datasource per environment: DEV directly, PROD through an SSM port forward (ADR-044). Prometheus and Alertmanager stay in each cluster, because canary analysis and alerts must work when the laptop is off. Dashboards: platform overview, one per service (rate, errors, duration), SLO, RabbitMQ queue depth |
 | Logs | Fluent Bit → CloudWatch Logs `/trainee-30246/matinee/<service>`, 7 days (PROD) |
 | Alerts | Alertmanager → SNS topic `trainee-30246-matinee-sns-alerts` (email); DEV → Mailpit |

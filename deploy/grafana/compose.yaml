@@ -1,0 +1,36 @@
+# Grafana on the engineer's laptop (ADR-044, #661173), run with the Docker
+# engine inside WSL (Ubuntu):  cd deploy/grafana && docker compose up -d
+# Then open http://localhost:3000 in Windows.
+#
+# network_mode host: Grafana then shares WSL's network, so it reaches
+#   - DEV Prometheus at http://prometheus.matinee.local (the VM, 192.168.56.10)
+#   - PROD Prometheus at http://localhost:9091, the SSM port forward started
+#     inside WSL (see README.md)
+# Datasources and dashboards come from the files next to this one, read-only.
+services:
+  grafana:
+    image: grafana/grafana:13.3.3
+    network_mode: host
+    extra_hosts:
+      - prometheus.matinee.local:192.168.56.10
+    environment:
+      GF_SERVER_HTTP_ADDR: 127.0.0.1
+      GF_SERVER_HTTP_PORT: "3000"
+      # Admin password from your shell, never from a file in Git.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?export GRAFANA_ADMIN_PASSWORD first}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/platform-overview.json
+    volumes:
+      - ./provisioning:/etc/grafana/provisioning:ro
+      - ./dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    read_only: true
+    tmpfs:
+      - /tmp
+    restart: unless-stopped
+
+volumes:
+  grafana-data:
