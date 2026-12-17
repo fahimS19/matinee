@@ -206,7 +206,7 @@ Secrets: database passwords, MongoDB and RabbitMQ logins, JWT key pair, Databric
 | Metrics | Prometheus (plain `prometheus` chart, ADR-060; 3-day retention, scrape 30 s) in both clusters: our five services' `/metrics`, RabbitMQ, container CPU/memory, node-exporter, kube-state-metrics |
 | Dashboards | Grafana on the engineer's laptop (WSL, Docker), one datasource per environment: DEV directly, PROD through an SSM port forward (ADR-044). Prometheus and Alertmanager stay in each cluster, because canary analysis and alerts must work when the laptop is off. Dashboards: platform overview, one per service (rate, errors, duration), SLO, RabbitMQ queue depth |
 | Logs | Fluent Bit → CloudWatch Logs `/trainee-30246/matinee/<service>`, 7 days (PROD) |
-| Alerts | Alertmanager → SNS topic `trainee-30246-matinee-sns-alerts` (email); DEV → Mailpit |
+| Alerts | Alertmanager → SNS topic `trainee-30246-matinee-sns-alerts` (email, sent with the server's role, no key); DEV → Mailpit. Rules: a service with no answering pod, crash-looping pod, missing Deployment/StatefulSet pods, DLQ not empty, queue growing, disk > 80 %, memory > 90 % (server and container limit), failed job (ADR-062) |
 | Server down | CloudWatch status-check alarm with auto-recover (in-cluster alerts die with the server) |
 | SLO 1 | 99.5 % of booking API requests non-5xx, operating hours, 7-day window |
 | SLO 2 | 95 % of booking API requests < 500 ms |

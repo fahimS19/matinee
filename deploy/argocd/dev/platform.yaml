@@ -209,6 +209,7 @@ spec:
         releaseName: prometheus
         valueFiles:
           - $values/deploy/platform/monitoring/prometheus-values.yaml
+          - $values/deploy/platform/monitoring/prometheus-values-dev.yaml
     - repoURL: git@github.com:fahimS19/matinee.git
       targetRevision: main
       ref: values

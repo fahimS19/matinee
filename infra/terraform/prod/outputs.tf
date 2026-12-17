@@ -36,3 +36,8 @@ output "ci_user_name" {
   description = "IAM user whose access key Jenkins uses to push images (ADR-049). The key is made by hand, not here."
   value       = aws_iam_user.ci.name
 }
+
+output "alerts_topic_arn" {
+  description = "ARN of trainee-30246-matinee-sns-alerts (Alertmanager's SNS receiver, deploy/platform/monitoring/prometheus-values-prod.yaml)."
+  value       = aws_sns_topic.alerts.arn
+}

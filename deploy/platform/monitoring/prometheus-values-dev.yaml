@@ -1,0 +1,24 @@
+# DEV additions to prometheus-values.yaml (#661176, ADR-062).
+
+server:
+  global:
+    # Added to every alert this Prometheus sends; the email subject shows it.
+    external_labels:
+      env: dev
+
+# DEV alerts go to Mailpit (deploy/platform/mailpit), the same catch-all mail
+# server notification-svc uses: read them at http://mailpit.matinee.local.
+# Plain SMTP inside the cluster, no login.
+alertmanager:
+  config:
+    global:
+      smtp_smarthost: mailpit.matinee.svc.cluster.local:1025
+      smtp_from: alertmanager@matinee.local
+      smtp_require_tls: false
+    receivers:
+      - name: email
+        email_configs:
+          - to: team@matinee.local
+            send_resolved: true
+            headers:
+              Subject: '[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }} ({{ .CommonLabels.env }})'

@@ -1,0 +1,28 @@
+# ADR-062 Alerts: rules in the chart's rule file, SNS receiver with the instance role, Mailpit in DEV
+
+- **Problem:**
+  - #661176: alerts must reach a person (ADR-022): PROD by SNS email, DEV by Mailpit. The rules listed in ARCHITECTURE §5 must exist as code.
+  - ADR-060 gives no operator, so no `PrometheusRule` objects. ADR-022 does not say how Alertmanager gets AWS credentials, where the alert address lives, or how a scaled-down service is detected.
+  - Our services are Argo Rollouts. kube-state-metrics knows Deployments and StatefulSets, not Rollouts, and with 0 replicas "available < desired" is false.
+- **Options:**
+  - Credentials: (a) an access key in a Secret; (b) the AWS SDK default chain, i.e. role-ec2 through the instance metadata.
+  - Address: (c) in a `.tf` file; (d) a Terraform variable set in the ignored `terraform.tfvars`.
+  - "Service down": (e) one `absent()` rule per service; (f) one rule: the Service exists (`kube_service_info`) but no pod of it answers `/metrics` (`up == 1`); (g) Argo Rollouts controller metrics.
+- **Decision:** (b), (d), (f).
+  - Terraform `infra/terraform/prod/alerts.tf`: topic `trainee-30246-matinee-sns-alerts` (5 tags, no KMS) and an `email` subscription to `var.alert_email`. role-ec2 already had `sns:Publish` on this ARN (#661149).
+  - Alertmanager route (shared values): one receiver `email`, grouped by `alertname` + `namespace`, `group_wait` 30 s, `group_interval` 5 min, `repeat_interval` 4 h, resolved messages on.
+  - The receiver per cluster: PROD `sns_configs` (topic ARN, `sigv4.region us-east-1`, no key, subject ≤ 100 characters) in `prometheus-values-prod.yaml`; DEV `email_configs` to `mailpit.matinee.svc.cluster.local:1025`, plain SMTP, in the new `prometheus-values-dev.yaml`.
+  - Each Prometheus adds `env: dev|prod` to its alerts (`external_labels`); the subject shows it.
+  - 10 rules in `serverFiles.alerting_rules.yml` (shared): ServiceNotServing (2 min), PodCrashLooping (5 min), DeploymentUnavailable, StatefulSetUnavailable, DiskAlmostFull > 80 %, NodeMemoryHigh > 90 %, ContainerMemoryNearLimit > 90 % of the limit (10 min each), DeadLetterQueueNotEmpty (1 min), QueueGrowing (> 20 ready and rising over 15 min, 5 min), JobFailed (a Job that failed and started in the last hour).
+- **Why:**
+  - (b) keeps every key out of the cluster; Fluent Bit already uses role-ec2 the same way (ADR-059), and IMDSv2 hop limit 2 lets pods reach it.
+  - (d): an email address is personal data and the repository is on GitHub.
+  - (f) is one rule for all five services and also fires when every pod crashed; (g) needs another scrape job and still reads "0 of 0 available" as fine.
+  - JobFailed looks back one hour because a CronJob keeps its last failed Job, so a plain "failed" rule would fire for days.
+- **Consequences:**
+  - The subscription must be confirmed once from the AWS email, after every topic rebuild (ADR-022). `terraform plan` now needs `terraform.tfvars` (copy `terraform.tfvars.example`).
+  - The topic ARN with the account ID is written in the PROD values; a new account means editing it.
+  - A new service needs its name in ServiceNotServing's regex (as in the `matinee-services` scrape job).
+  - The frontend has no `/metrics`, so ServiceNotServing does not cover it; PodCrashLooping does.
+  - Testing "scale to zero" means pausing auto-sync on `root` and the service's Application first; otherwise self-heal brings the replicas back before the alert's 2 minutes pass.
+  - Not covered yet: SLO burn-rate rules (#661177), backup and export job alerts beyond JobFailed (W4), the server-down case (CloudWatch alarm, #661178).

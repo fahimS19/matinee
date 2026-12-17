@@ -65,3 +65,4 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 059 | [PROD logs: Fluent Bit chart to CloudWatch Logs, groups made by Terraform](0059-fluent-bit-to-cloudwatch-logs-in-prod.md) | Proposed |
 | 060 | [Monitoring: the plain "prometheus" chart in both clusters instead of kube-prometheus-stack](0060-plain-prometheus-chart-in-both-clusters.md) | Proposed (replaces the stack choice of ADR-021) |
 | 061 | [Canary: HTTPRoute weights by the Gateway API plugin, Prometheus checks per step](0061-canary-traffic-by-gateway-api-plugin-and-prometheus-analysis.md) | Proposed (implements ADR-017) |
+| 062 | [Alerts: rules in the chart's rule file, SNS receiver with the instance role, Mailpit in DEV](0062-alert-rules-as-chart-files-sns-receiver-by-instance-role.md) | Proposed (implements ADR-022) |

@@ -440,12 +440,12 @@ Rules:
 | Metrics      | Prometheus (plain `prometheus` chart, ADR-060; retention 3 days, scrape 30 s) in both clusters: our five services' `/metrics`, RabbitMQ (`/metrics/per-object`), cAdvisor container CPU/memory, node-exporter, kube-state-metrics. Values `deploy/platform/monitoring/` |
 | Dashboards   | Grafana on the laptop (WSL, Docker; ADR-044) with one datasource per environment (DEV directly, PROD through SSM): platform overview, one per service (RED: rate, errors, duration), SLO, RabbitMQ queue depth                                                                                   |
 | Logs         | Fluent Bit → CloudWatch Logs `/trainee-30246/matinee/<service>` (7 days) in PROD                                                                                                       |
-| Alerts       | Alertmanager → SNS topic `trainee-30246-matinee-sns-alerts` (email). DEV → Mailpit                                                                                                     |
+| Alerts       | Alertmanager → SNS topic `trainee-30246-matinee-sns-alerts` (email; `infra/terraform/prod/alerts.tf`, address in the ignored `terraform.tfvars`), published as role-ec2 through the instance metadata, no key. DEV → Mailpit (`mailpit.matinee.svc:1025`). One route: grouped by alert + namespace, first email after 30 s, resolved messages on, repeat every 4 h; subject `[FIRING] <alert> (<env>)` or `[RESOLVED] …` (ADR-062) |
 | Watchdog     | CloudWatch alarm on EC2 status check (covers "the whole server is down", which in-cluster alerting can't report)                                                                       |
 | SLO 1        | Availability: 99.5 % of booking API requests (`/api/booking/*`) return non-5xx, measured over operating hours, 7-day window                                                            |
 | SLO 2        | Latency: 95 % of booking API requests complete in < 500 ms                                                                                                                             |
 | SLO alerts   | Multi-window burn-rate alerts (rules generated with the Sloth CLI, committed as PrometheusRule)                                                                                        |
-| Other alerts | Pod crash-looping, deployment unavailable, RabbitMQ DLQ not empty, queue depth growing, disk > 80 %, memory > 90 %, backup job failed, data export failed, certificate/rollout failure |
+| Other alerts | In `serverFiles.alerting_rules.yml` of the shared values (ADR-062): ServiceNotServing (a matinee Service with no pod answering `/metrics`, 2 min), PodCrashLooping, DeploymentUnavailable, StatefulSetUnavailable, DeadLetterQueueNotEmpty, QueueGrowing (> 20 ready and rising), DiskAlmostFull > 80 %, NodeMemoryHigh > 90 %, ContainerMemoryNearLimit > 90 %, JobFailed (covers backup and export jobs, last hour). Still to come: SLO burn-rate (#661177) |
 
 ---
 
