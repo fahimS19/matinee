@@ -76,7 +76,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "count(up == 0)",
+          "expr": "count(up == 0) or vector(0)",
           "legendFormat": "down"
         }
       ],
@@ -202,7 +202,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(increase(kube_pod_container_status_restarts_total[1h]))",
+          "expr": "round(sum(increase(kube_pod_container_status_restarts_total[1h])))",
           "legendFormat": "restarts"
         }
       ],
@@ -296,7 +296,9 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "percentunit"
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
         },
         "overrides": []
       },
