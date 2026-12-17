@@ -508,6 +508,8 @@ Approach: Release a deliberately broken version (e.g. returns 500 on one route) 
 Done when: The rollout aborts by itself, traffic returns to the stable version, and the booking API keeps answering during the whole test.
 ```
 
+Note 17 Dec: proven in PROD (PRs #58, #59). booking-svc with a wrong `CATALOG_URL` in the pod template stayed Ready but its seat map answered 503; under 6 load loops the analysis failed at 20 % and the route went back to 100/0 by itself ~90 s after the canary started. 103 of ~2 400 requests in that window got 503 (the canary's share), none after; the stable pods answered throughout. Then `git revert` so Git matches the cluster. Finding: Argo CD did not apply the revert, because its server-side diff does not see a field removed from Git while the apps are applied client-side; the line was removed by hand with `kubectl patch` and the Rollout went Healthy with no new pod. Follow-up: `ServerSideApply=true` on the app Applications.
+
 ### Story 2 — Every service's health is visible · #661172
 
 `Story 2 · parent: Epic 3 · 14 Dec → 17 Dec`
