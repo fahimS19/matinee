@@ -145,3 +145,5 @@ The seed is the same image with `node dist/seed.js`: the `catalog-seed` one-shot
 ## Deployment
 
 A merge to `main` that changes this folder gives catalog-svc a new image tag. Jenkins (job `services`) checks, builds and pushes it to ECR, commits the tag to `deploy/apps/catalog-svc/overlays/dev`, waits until DEV runs it and passes the smoke test (`GET /api/catalog/movies` → 200), then asks for approval and commits the same tag to the PROD overlay (ADR-019, ADR-058).
+
+In each cluster Argo Rollouts then releases it as a canary (ADR-061). It sends 20 % of the `/api/catalog` traffic to the new pod, checks it in Prometheus (5xx share ≤ 5 %, p95 ≤ 2.5 s, template `http-canary`), then 50 % and checks again, then 100 %. A failed check aborts the release and all traffic stays on the old pods.
