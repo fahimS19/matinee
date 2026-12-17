@@ -1,0 +1,28 @@
+# The Gateway API plugin runs inside the Argo Rollouts controller pod and uses
+# its ServiceAccount. During a canary it reads and rewrites the backend weights
+# of our HTTPRoutes. The release manifest gives the controller no rights on
+# HTTPRoutes, and the plugin's example grants "*" on everything; this Role
+# allows only HTTPRoutes, and only in namespace matinee.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argo-rollouts-gatewayapi
+  namespace: matinee
+rules:
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [httproutes]
+    verbs: [get, list, watch, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argo-rollouts-gatewayapi
+  namespace: matinee
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argo-rollouts-gatewayapi
+subjects:
+  - kind: ServiceAccount
+    name: argo-rollouts
+    namespace: argo-rollouts

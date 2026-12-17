@@ -1,7 +1,8 @@
 # /api/users → user-svc through matinee-gateway (ADR-034). No host name: the
 # same route works for http://matinee.local (DEV) and https://<public-ip>/
-# (PROD). Weights: all traffic on the stable Service until Phase 3, when Argo
-# Rollouts moves them during a canary.
+# (PROD). Weights: 100/0 in Git; during a canary the Argo Rollouts Gateway API
+# plugin moves them (stable/canary 80/20, 50/50) and back to 100/0. Argo CD
+# ignores the weights (ignoreDifferences, ADR-061).
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:

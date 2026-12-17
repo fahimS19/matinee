@@ -308,11 +308,21 @@ Listener ports 8000/8443 are Traefik's entrypoint ports inside the pod; ServiceL
 | `data`          | PostgreSQL, MongoDB, Redis, RabbitMQ (own StatefulSets, official images, ADR-013/047), RabbitMQ definitions import Job, backup CronJobs |
 | `monitoring`    | Prometheus, Alertmanager, node-exporter, kube-state-metrics, Fluent Bit (PROD). Grafana is not in the cluster (ADR-044)  |
 | `argocd`        | Argo CD v3.6.4, chart 10.20.6 (no Dex, no notifications controller, no ApplicationSet controller); installed by `infra/bootstrap/install-argocd.sh` |
-| `argo-rollouts` | Argo Rollouts controller v1.10.2 (`deploy/platform/argo-rollouts`: the project's release manifest, image by digest, requests/limits added) |
+| `argo-rollouts` | Argo Rollouts controller v1.10.2 (`deploy/platform/argo-rollouts`: the project's release manifest, image by digest, requests/limits added) + Gateway API traffic-router plugin v0.18.0 (ADR-061) |
 | `platform`      | `matinee-gateway` Gateway (+ `matinee-tls` in PROD), External Secrets Operator (PROD)                                    |
 | `kube-system`   | k3s defaults (Traefik as Gateway API controller, CoreDNS, metrics-server, local-path); Sealed Secrets controller 0.41.2 (DEV, chart 2.22.0, ADR-052) |
 
-Workload rules: every container has CPU/memory requests and limits, liveness + readiness probes, `runAsNonRoot`, read-only root FS, dropped capabilities; namespace Pod Security Standard `restricted` for `matinee`. In PROD booking-svc and catalog-svc run 2 replicas with a PodDisruptionBudget (`minAvailable: 1`); an HPA (CPU) follows with the Phase 3 load test. Business services deploy as Argo Rollouts `Rollout` objects (canary 20 % → 50 % → 100 %, 30 s pauses; analysis and HTTPRoute weights in Phase 3). The four services behind the gateway have a stable and a canary `Service` (`<service>` and `<service>-canary`); payment-svc and notification-svc only consume queues, so their canary is by replica count with one `Service`.
+Workload rules: every container has CPU/memory requests and limits, liveness + readiness probes, `runAsNonRoot`, read-only root FS, dropped capabilities; namespace Pod Security Standard `restricted` for `matinee`. In PROD booking-svc and catalog-svc run 2 replicas with a PodDisruptionBudget (`minAvailable: 1`); an HPA (CPU) follows with the Phase 3 load test. Business services deploy as Argo Rollouts `Rollout` objects: canary 20 % → 50 % → 100 % with a Prometheus analysis after each step (ADR-061; frontend has no `/metrics`, so it waits 30 s instead). The four services behind the gateway have a stable and a canary `Service` (`<service>` and `<service>-canary`) and the Gateway API plugin sets the stable/canary weights in their `HTTPRoute`; payment-svc and notification-svc only consume queues, so their canary is by replica count with one `Service`.
+
+Canary analysis (`deploy/platform/canary-analysis`, Application `canary-analysis`, #661170, ADR-061). AnalysisTemplates in `matinee`, Prometheus at `http://prometheus-server.monitoring.svc.cluster.local`, only the canary pods (`rollouts_pod_template_hash` = the Rollout's `podTemplateHashValue: Latest`), probes and `/metrics` left out; 3 measurements 30 s apart after 30 s, `failureLimit: 1`; fewer than 20 requests (messages) in 2 min → 0 (too little data, passes):
+
+| Template | Used by | Metric | Limit |
+| --- | --- | --- | --- |
+| `http-canary` (args `service`, `canary-hash`) | user-svc, catalog-svc, booking-svc, payment-svc | share of 5xx in `http_requests_total` | ≤ 5 % |
+| | | p95 of `http_request_duration_seconds` | ≤ 2.5 s (catches hangs; the 500 ms SLO is watched by burn-rate alerts) |
+| `notification-canary` (arg `canary-hash`) | notification-svc | share of `notifications_total{result="failed"}` | ≤ 5 % |
+
+The plugin acts with the controller's ServiceAccount; Role `argo-rollouts-gatewayapi` in `matinee` allows it get/list/watch/update/patch on `httproutes` only.
 
 Namespaces come from `deploy/platform/namespaces/{base,dev,prod}`: `matinee` (labels `matinee.io/gateway-access: "true"`, PSS warn `restricted`) and `data`. In DEV the `default` ServiceAccount of `matinee` carries `imagePullSecrets: ecr-pull` (renewed by Jenkins, #661152); PROD pulls with the instance role. Every Secret the apps read has the same name and keys in DEV and PROD (`user-svc-db`, `catalog-svc-db`, `booking-svc-db`, `payment-svc-db`, `redis-password`, `rabbitmq-password`, `jwt-private-key`, `jwt-public-key`). DEV only: Mailpit (`deploy/platform/mailpit`, SMTP 1025) receives notification-svc's e-tickets. The catalog seed runs as a Job at every sync and nightly (00:10 Asia/Dhaka) as a CronJob, because it covers the next 8 days only.
 
@@ -417,7 +427,7 @@ Rules:
 
 - Jenkins only builds a service when its folder (`services/<service>/**`, `tools/data-generator/**`) changed; commits touching only `deploy/` or `docs/` run gitleaks and build nothing (no loop).
 - Jenkins never runs `kubectl` against PROD; PROD only changes through Git.
-- Argo CD auto-sync with self-heal and prune on; manual cluster changes are reverted. Exceptions (`ignoreDifferences` + `RespectIgnoreDifferences`): fields Argo Rollouts owns, i.e. the `rollouts-pod-template-hash` selector it adds to the stable and canary `Service` (field manager `rollouts-controller`, from #661154) and the `HTTPRoute` backend weights during a canary (Phase 3).
+- Argo CD auto-sync with self-heal and prune on; manual cluster changes are reverted. Exceptions (`ignoreDifferences` + `RespectIgnoreDifferences`): fields Argo Rollouts owns, i.e. the `rollouts-pod-template-hash` selector it adds to the stable and canary `Service` (field manager `rollouts-controller`, from #661154) and the `HTTPRoute` backend weights during a canary (`jqPathExpressions: .spec.rules[].backendRefs[].weight` on the four routed Applications, #661170).
 - App manifests: Kustomize `base` + `overlays/{dev,prod}`. Third-party components: pinned Helm charts with their values inside the Argo CD Application (Sealed Secrets), or a pinned release manifest through Kustomize (Argo Rollouts).
 - Jenkins itself is code: Configuration as Code (`casc.yaml`), jobs defined in the repo, run with Docker Compose on the VM. GitHub can't reach the laptop, so the `services` job polls `main` every 5 minutes (no webhooks).
 
@@ -569,7 +579,8 @@ matinee/
 │   ├── platform/              gateway, data stores, monitoring values, secrets, rollouts, network policies (README.md)
 │   │   ├── namespaces/        `matinee` and `data` (base); DEV adds the ECR pull Secret to the default ServiceAccount
 │   │   ├── gateway/           `matinee-gateway` (base: http; prod: + https)
-│   │   ├── argo-rollouts/     Argo Rollouts v1.10.2 release manifest + pinned image + limits
+│   │   ├── argo-rollouts/     Argo Rollouts v1.10.2 release manifest + pinned image + limits + Gateway API plugin
+│   │   ├── canary-analysis/   AnalysisTemplates + Role for the plugin (namespace matinee, ADR-061)
 │   │   ├── mailpit/           DEV mail catcher + its HTTPRoute
 │   │   ├── argocd-route/      DEV HTTPRoute argocd.matinee.local
 │   │   ├── monitoring/        prometheus chart values (shared + PROD), dev/ HTTPRoute prometheus.matinee.local (ADR-060)

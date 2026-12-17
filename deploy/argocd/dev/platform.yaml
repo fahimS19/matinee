@@ -5,7 +5,8 @@
 # Sync waves: the root app creates the lowest wave first and waits until those
 # Applications are Healthy before the next one:
 #   -3 controllers (Sealed Secrets, Argo Rollouts)   -2 namespace + Gateway
-#   -1 secrets   0 data stores   1 Mailpit, Argo CD route, monitoring   2 our services (apps.yaml)
+#   -1 secrets   0 data stores   1 Mailpit, Argo CD route, monitoring, canary analysis
+#    2 our services (apps.yaml)
 # "retry" makes Argo CD try a failed sync again with growing pauses (up to
 # ~25 min), e.g. while a CRD or a database is still coming up.
 ---
@@ -44,8 +45,8 @@ spec:
     automated: { prune: true, selfHeal: true }
     retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
 ---
-# Argo Rollouts controller (ADR-017): runs our Rollouts. Canary analysis and
-# the Gateway API traffic plugin come in Phase 3.
+# Argo Rollouts controller (ADR-017) with the Gateway API traffic-router
+# plugin (ADR-061): runs our Rollouts and moves their HTTPRoute weights.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -224,4 +225,27 @@ spec:
     managedNamespaceMetadata:
       labels:
         matinee.io/gateway-access: "true"
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
+---
+# What Argo Rollouts needs in namespace matinee for a canary (#661170, ADR-061):
+# the AnalysisTemplates (Prometheus checks) and the Role that lets the Gateway
+# API plugin change our HTTPRoutes' weights. Before our services (wave 2).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: canary-analysis
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:fahimS19/matinee.git
+    targetRevision: main
+    path: deploy/platform/canary-analysis
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: matinee
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
     retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }

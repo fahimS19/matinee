@@ -20,11 +20,17 @@ spec:
     server: https://kubernetes.default.svc
     namespace: matinee
   # Argo Rollouts adds a pod-template-hash to the selectors of the stable and
-  # canary Service; that field belongs to the Rollouts controller, not to Git.
+  # canary Service, and during a canary its Gateway API plugin changes the
+  # backend weights of the HTTPRoute (ADR-061). Those fields belong to the
+  # Rollouts controller, not to Git; RespectIgnoreDifferences keeps self-heal
+  # from setting them back in the middle of a release.
   ignoreDifferences:
     - group: ""
       kind: Service
       managedFieldsManagers: [rollouts-controller]
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      jqPathExpressions: [".spec.rules[].backendRefs[].weight"]
   syncPolicy:
     automated: { prune: true, selfHeal: true }
     syncOptions: [RespectIgnoreDifferences=true]
@@ -47,11 +53,17 @@ spec:
     server: https://kubernetes.default.svc
     namespace: matinee
   # Argo Rollouts adds a pod-template-hash to the selectors of the stable and
-  # canary Service; that field belongs to the Rollouts controller, not to Git.
+  # canary Service, and during a canary its Gateway API plugin changes the
+  # backend weights of the HTTPRoute (ADR-061). Those fields belong to the
+  # Rollouts controller, not to Git; RespectIgnoreDifferences keeps self-heal
+  # from setting them back in the middle of a release.
   ignoreDifferences:
     - group: ""
       kind: Service
       managedFieldsManagers: [rollouts-controller]
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      jqPathExpressions: [".spec.rules[].backendRefs[].weight"]
   syncPolicy:
     automated: { prune: true, selfHeal: true }
     syncOptions: [RespectIgnoreDifferences=true]
@@ -74,11 +86,17 @@ spec:
     server: https://kubernetes.default.svc
     namespace: matinee
   # Argo Rollouts adds a pod-template-hash to the selectors of the stable and
-  # canary Service; that field belongs to the Rollouts controller, not to Git.
+  # canary Service, and during a canary its Gateway API plugin changes the
+  # backend weights of the HTTPRoute (ADR-061). Those fields belong to the
+  # Rollouts controller, not to Git; RespectIgnoreDifferences keeps self-heal
+  # from setting them back in the middle of a release.
   ignoreDifferences:
     - group: ""
       kind: Service
       managedFieldsManagers: [rollouts-controller]
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      jqPathExpressions: [".spec.rules[].backendRefs[].weight"]
   syncPolicy:
     automated: { prune: true, selfHeal: true }
     syncOptions: [RespectIgnoreDifferences=true]
@@ -101,11 +119,17 @@ spec:
     server: https://kubernetes.default.svc
     namespace: matinee
   # Argo Rollouts adds a pod-template-hash to the selectors of the stable and
-  # canary Service; that field belongs to the Rollouts controller, not to Git.
+  # canary Service, and during a canary its Gateway API plugin changes the
+  # backend weights of the HTTPRoute (ADR-061). Those fields belong to the
+  # Rollouts controller, not to Git; RespectIgnoreDifferences keeps self-heal
+  # from setting them back in the middle of a release.
   ignoreDifferences:
     - group: ""
       kind: Service
       managedFieldsManagers: [rollouts-controller]
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      jqPathExpressions: [".spec.rules[].backendRefs[].weight"]
   syncPolicy:
     automated: { prune: true, selfHeal: true }
     syncOptions: [RespectIgnoreDifferences=true]

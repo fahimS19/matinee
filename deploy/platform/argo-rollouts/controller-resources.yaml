@@ -1,4 +1,6 @@
 # The release manifest sets no CPU/memory; every container here has both (§9).
+# The Gateway API plugin (#661170) runs as a child process in the same
+# container, so it shares these limits: memory 192 → 256 MiB for it.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -10,5 +12,5 @@ spec:
         - name: argo-rollouts
           imagePullPolicy: IfNotPresent
           resources:
-            requests: { cpu: 25m, memory: 64Mi }
-            limits: { cpu: 500m, memory: 192Mi, ephemeral-storage: 1Gi }
+            requests: { cpu: 25m, memory: 96Mi }
+            limits: { cpu: 500m, memory: 256Mi, ephemeral-storage: 1Gi }

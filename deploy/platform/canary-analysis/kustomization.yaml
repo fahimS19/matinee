@@ -1,0 +1,14 @@
+# What Argo Rollouts needs inside namespace "matinee" for a canary with
+# traffic routing and Prometheus analysis (#661170, ADR-061). The same in DEV
+# and PROD: Prometheus answers at prometheus-server.monitoring.svc in both.
+# No "namespace:" here on purpose: every file names its namespace itself, so
+# the RoleBinding's subject (in argo-rollouts) is left untouched.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: matinee
+resources:
+  - gatewayapi-plugin-rbac.yaml
+  - analysis-http.yaml
+  - analysis-notification.yaml

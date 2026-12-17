@@ -1,7 +1,8 @@
 # catalog-svc: Movies, halls and shows (Node.js + TypeScript).
 # A Rollout is Argo Rollouts' version of a Deployment: same pod template, plus
-# a release strategy. Until Phase 3 the canary has no traffic routing and no
-# metric analysis: each step only waits (ADR-017).
+# a release strategy: canary 20 % -> 50 % -> 100 % of the traffic, moved by the
+# weights in the HTTPRoute, with a Prometheus check after each step (ADR-017,
+# ADR-061).
 apiVersion: argoproj.io/v1alpha1
 kind: Rollout
 metadata:
@@ -19,11 +20,31 @@ spec:
     canary:
       stableService: catalog-svc
       canaryService: catalog-svc-canary
+      # The Gateway API plugin sets the stable/canary weights in HTTPRoute
+      # catalog-svc at each setWeight; Argo CD ignores those weights.
+      trafficRouting:
+        plugins:
+          argoproj-labs/gatewayAPI:
+            httpRoute: catalog-svc
+            namespace: matinee
+      # After each step Prometheus must find the new pods healthy (template
+      # http-canary, deploy/platform/canary-analysis); a failed check
+      # aborts the release and all traffic goes back to the stable pods.
       steps:
         - setWeight: 20
-        - pause: { duration: 30s }
+        - analysis:
+            templates: [{ templateName: http-canary }]
+            args:
+              - { name: service, value: catalog-svc }
+              - name: canary-hash
+                valueFrom: { podTemplateHashValue: Latest }
         - setWeight: 50
-        - pause: { duration: 30s }
+        - analysis:
+            templates: [{ templateName: http-canary }]
+            args:
+              - { name: service, value: catalog-svc }
+              - name: canary-hash
+                valueFrom: { podTemplateHashValue: Latest }
   template:
     metadata:
       labels:

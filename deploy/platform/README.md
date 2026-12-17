@@ -6,7 +6,8 @@ Cluster-wide pieces that are not one of our services: namespaces, the gateway, A
 |---|---|
 | `namespaces/` | `base`: namespaces `matinee` (gateway access label, PSS warn restricted) and `data`; `dev`: + default ServiceAccount of `matinee` with `imagePullSecrets: ecr-pull`; `prod`: base only |
 | `gateway/` | `matinee-gateway` in namespace `platform`: `base` listener http; `prod` adds https with `matinee-tls` |
-| `argo-rollouts/` | Argo Rollouts v1.10.2 release manifest, image pinned by digest, requests/limits; apply with `--server-side` (CRDs too large for client-side) |
+| `argo-rollouts/` | Argo Rollouts v1.10.2 release manifest, image pinned by digest, requests/limits (memory 96/256 MiB with the plugin); `traffic-router-plugin.yaml` registers the Gateway API plugin v0.18.0 (SHA-256 pinned, downloaded at controller start, ADR-061); apply with `--server-side` (CRDs too large for client-side) |
+| `canary-analysis/` | Application `canary-analysis` (both clusters, wave 1, ADR-061): AnalysisTemplates `http-canary` (5xx share ≤ 5 %, p95 ≤ 2.5 s) and `notification-canary` (failed share ≤ 5 %) on the canary pods only, judged from 20 requests in 2 min; Role/RoleBinding `argo-rollouts-gatewayapi` (HTTPRoutes in `matinee` only) |
 | `mailpit/` | DEV only: Mailpit (SMTP 1025, UI 8025) in namespace `matinee` + HTTPRoute `mailpit.matinee.local` |
 | `monitoring/` | values for the `prometheus` chart 31.3.1 (Application `monitoring`, namespace `monitoring`, ADR-060): `prometheus-values.yaml` (both clusters: retention 3 d, scrape jobs, limits, Alertmanager, kube-state-metrics, node-exporter), `prometheus-values-prod.yaml` (node port 30090 for the SSM port forward; the policy allows only `AWS-StartPortForwardingSession`); `dev/` HTTPRoute `prometheus.matinee.local` |
 | `data/` | kustomization that pulls in the four stores below (the namespace is in `namespaces/`) |

@@ -1,0 +1,15 @@
+# Gateway API traffic-router plugin (#661170, ADR-061). At start the controller
+# downloads this binary into its plugin-bin emptyDir, checks the SHA-256 and
+# runs it as a child process; Rollouts with trafficRouting.plugins then call
+# it to change the weights in their HTTPRoute. Version and hash are pinned
+# (hash = the GitHub release's digest of gatewayapi-plugin-linux-amd64, 74 MiB).
+# The release manifest already has this ConfigMap, empty; this patch fills it.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argo-rollouts-config
+data:
+  trafficRouterPlugins: |-
+    - name: argoproj-labs/gatewayAPI
+      location: https://github.com/argoproj-labs/rollouts-plugin-trafficrouter-gatewayapi/releases/download/v0.18.0/gatewayapi-plugin-linux-amd64
+      sha256: b18ffefd53416f3c630d655e938fdf5b5b38bbf724326e20a124556bb134720d
