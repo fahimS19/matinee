@@ -7,15 +7,31 @@
 # Applied by ci/jenkins/install-jenkins.sh, which turns the token below into
 # the kubeconfig Jenkins uses. Jenkins is installed before Argo CD, so the
 # argocd namespace is declared here too (install-argocd.sh applies it again).
+#
+# The labels must stay equal to those of the namespaces' owners: a
+# client-side "kubectl apply" removes labels that the previous apply set and
+# this file leaves out. That happened on 15 Dec: argocd lost
+# matinee.io/gateway-access, the gateway refused the DEV Argo CD route, and
+# the Degraded route stopped the root app before wave 2 (#661170).
+#   matinee: deploy/platform/namespaces/base/matinee.yaml
+#   argocd:  infra/bootstrap/install-argocd.sh (DEV)
 apiVersion: v1
 kind: Namespace
 metadata:
   name: matinee
+  labels:
+    app.kubernetes.io/part-of: matinee
+    matinee.io/gateway-access: "true"
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/warn-version: latest
 ---
 apiVersion: v1
 kind: Namespace
 metadata:
   name: argocd
+  labels:
+    app.kubernetes.io/part-of: matinee
+    matinee.io/gateway-access: "true"
 ---
 apiVersion: v1
 kind: ServiceAccount
