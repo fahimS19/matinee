@@ -30,6 +30,7 @@
 - **Consequences:**
   - Good releases take ~3 min longer per service (two analysis steps of ~1.5 min instead of two 30 s pauses). This is within Jenkins' 15-minute wait for Synced + Healthy (ADR-058).
   - With normal traffic (data generator: 5 bookings every 30 min), the canary rarely reaches 20 requests in 2 minutes, so the checks mostly pass for lack of data. They judge a release only under load. The bad-release demo (#661171) and the load test send that load.
+  - Measured in the PROD proof (17 Dec): one `curl` loop from the laptop gave ~1 request/s, so the canary saw ~18 requests in the 20 % step and that run measured 0 (too little data). The 50 % run judged real traffic (p95 16–20 ms, no errors). A demo that must be stopped at 20 % needs ~4 loops in parallel.
   - A failed analysis leaves the Rollout `Degraded` (aborted, all traffic on stable). Argo CD shows the Application Degraded until Git is reverted (#661171).
   - The plugin version and the image digest must be updated together. Updating Argo Rollouts must check plugin compatibility.
   - DEV DNS stays unreliable for everything that looks up external names inside the cluster (Argo CD fetching Helm charts, for example) until k3s forwards only to working servers. That is a separate DEV fix.
