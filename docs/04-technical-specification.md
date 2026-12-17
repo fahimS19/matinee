@@ -293,7 +293,7 @@ Local measurement before that: the whole app with its data stores uses ~530 MiB.
 | Gateway API CRDs | v1.6.3, standard channel, installed by `install-k3s.sh` (k3s's own chart skipped, ADR-055) |
 | Argo CD | v3.6.4 (Helm chart 10.20.6, installed as a k3s HelmChart) |
 | Argo Rollouts | v1.10.2 |
-| Argo Rollouts Gateway API plugin | v0.18.0 (binary SHA-256 pinned) |
+| Argo Rollouts Gateway API plugin | v0.18.0 (image `ghcr.io/argoproj-labs/rollouts-plugin-trafficrouter-gatewayapi`, pinned by digest) |
 | External Secrets Operator (PROD) | Helm chart 2.15.0 |
 | Sealed Secrets (DEV) | Helm chart 2.22.0 (controller 0.41.2) |
 | ECR credential provider (PROD) | v1.37.1 |

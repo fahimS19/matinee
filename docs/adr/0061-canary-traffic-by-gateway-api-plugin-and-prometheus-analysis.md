@@ -7,8 +7,8 @@
   - Plugin install: (a) download the release binary at controller start, pinned by version and SHA-256; (b) an init container that copies the binary from an image (`file://` location).
   - Plugin rights: (c) the plugin example's ClusterRole (`*` on everything); (d) a Role in `matinee` for `httproutes` only.
   - Latency limit: (e) the 500 ms SLO; (f) a "clearly broken" limit of 2.5 s.
-- **Decision:** (a), (d), (f).
-  - Plugin `argoproj-labs/gatewayAPI` v0.18.0, `gatewayapi-plugin-linux-amd64`, SHA-256 from the GitHub release digest. It is registered in ConfigMap `argo-rollouts-config` (patch in `deploy/platform/argo-rollouts`). The controller memory limit goes from 192 to 256 MiB (request 64 → 96), because the plugin runs as a child process in the same container.
+- **Decision:** (b), (d), (f). The first version (17 Dec, PR #52) used (a); it crash-looped DEV the same day (see Why), so (b) replaced it before the PROD proof.
+  - Plugin `argoproj-labs/gatewayAPI` v0.18.0 from its own image `ghcr.io/argoproj-labs/rollouts-plugin-trafficrouter-gatewayapi:v0.18.0`, pinned by digest. An init container (`cp`, user 999, read-only root FS) copies the binary into the emptyDir `gatewayapi-plugin`. ConfigMap `argo-rollouts-config` registers it as `file:///plugin-src/gatewayapi`, so the controller copies it locally at start and downloads nothing (patches in `deploy/platform/argo-rollouts`). The controller memory limit goes from 192 to 256 MiB (request 64 → 96), because the plugin runs as a child process in the same container.
   - New Argo CD Application `canary-analysis` (wave 1, both clusters), `deploy/platform/canary-analysis`:
     - Role + RoleBinding `argo-rollouts-gatewayapi`: get/list/watch/update/patch on `httproutes`, namespace `matinee` only.
     - AnalysisTemplate `http-canary` (user, catalog, booking, payment) with two metrics:
@@ -23,7 +23,7 @@
     - frontend (nginx, no `/metrics`) keeps 30 s pauses instead of analysis.
   - Argo CD: the four routed Applications also ignore `.spec.rules[].backendRefs[].weight` on HTTPRoutes (`jqPathExpressions`, with the existing `RespectIgnoreDifferences=true`).
 - **Why:**
-  - (a) is the documented way and needs no extra image. Its cost: the controller downloads ~74 MiB at every container start, including the DEV restarts. (b) would avoid that, but the plugin image has no shell to copy with.
+  - (a) is the documented way, but the controller downloads ~74 MiB from GitHub at every container start. On DEV the controller restarts several times a day (it exits when the slow VM loses the API server), and two of the VM's three DNS servers (10.15.15.21, 192.168.18.21) refuse every query, so most lookups inside the cluster fail. After the merge the download failed (`no such host`), the controller crash-looped (17 restarts in 69 min), no canary ran, and Jenkins build #17 stopped after its 15-minute DEV wait. (b) needs the network only for the first image pull (19.7 MB, then cached on the node), and init containers do not run again when only the controller restarts. The image is Alpine-based with `cp` (Dockerfile v0.18.0, user 999). Tested on DEV: the copy gives a 52 MiB executable owned by 999.
   - (d) is least privilege: the plugin changes only weights of our routes. HTTPRoutes without header routing need no ConfigMap rights (plugin source v0.18.0, `RemoveManagedRoutes`).
   - (f): the SLO is a 7-day goal watched by burn-rate alerts (#661177). A 2-minute canary gate must not fail good releases. Measured on DEV on 17 Dec: user-svc p95 1.6 s (bcrypt at login), `POST /api/booking/bookings` ~1 s. 2.5 s is a histogram bucket edge, so the check is exact: at most 5 % of requests may take longer than 2.5 s.
   - Minimum sample: DEV had 1 transient 503 in ~90 booking requests over 6 h. In a canary with 5 requests, that one error would read as 20 % and abort a good release.
@@ -31,5 +31,6 @@
   - Good releases take ~3 min longer per service (two analysis steps of ~1.5 min instead of two 30 s pauses). This is within Jenkins' 15-minute wait for Synced + Healthy (ADR-058).
   - With normal traffic (data generator: 5 bookings every 30 min), the canary rarely reaches 20 requests in 2 minutes, so the checks mostly pass for lack of data. They judge a release only under load. The bad-release demo (#661171) and the load test send that load.
   - A failed analysis leaves the Rollout `Degraded` (aborted, all traffic on stable). Argo CD shows the Application Degraded until Git is reverted (#661171).
-  - The plugin and its digest must be updated together. Updating Argo Rollouts must check plugin compatibility.
+  - The plugin version and the image digest must be updated together. Updating Argo Rollouts must check plugin compatibility.
+  - DEV DNS stays unreliable for everything that looks up external names inside the cluster (Argo CD fetching Helm charts, for example) until k3s forwards only to working servers. That is a separate DEV fix.
   - Extends ADR-017 (which stays Accepted) and uses the scrape labels of ADR-060.

@@ -308,7 +308,7 @@ Listener ports 8000/8443 are Traefik's entrypoint ports inside the pod; ServiceL
 | `data`          | PostgreSQL, MongoDB, Redis, RabbitMQ (own StatefulSets, official images, ADR-013/047), RabbitMQ definitions import Job, backup CronJobs |
 | `monitoring`    | Prometheus, Alertmanager, node-exporter, kube-state-metrics, Fluent Bit (PROD). Grafana is not in the cluster (ADR-044)  |
 | `argocd`        | Argo CD v3.6.4, chart 10.20.6 (no Dex, no notifications controller, no ApplicationSet controller); installed by `infra/bootstrap/install-argocd.sh` |
-| `argo-rollouts` | Argo Rollouts controller v1.10.2 (`deploy/platform/argo-rollouts`: the project's release manifest, image by digest, requests/limits added) + Gateway API traffic-router plugin v0.18.0 (ADR-061) |
+| `argo-rollouts` | Argo Rollouts controller v1.10.2 (`deploy/platform/argo-rollouts`: the project's release manifest, image by digest, requests/limits added) + Gateway API traffic-router plugin v0.18.0, copied from its image (pinned by digest) by an init container (ADR-061) |
 | `platform`      | `matinee-gateway` Gateway (+ `matinee-tls` in PROD), External Secrets Operator (PROD)                                    |
 | `kube-system`   | k3s defaults (Traefik as Gateway API controller, CoreDNS, metrics-server, local-path); Sealed Secrets controller 0.41.2 (DEV, chart 2.22.0, ADR-052) |
 

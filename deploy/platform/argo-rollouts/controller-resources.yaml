@@ -1,6 +1,14 @@
 # The release manifest sets no CPU/memory; every container here has both (§9).
 # The Gateway API plugin (#661170) runs as a child process in the same
 # container, so it shares these limits: memory 192 → 256 MiB for it.
+#
+# The plugin binary comes from its own image, pinned by digest (ADR-061): the
+# init container copies it into the emptyDir "gatewayapi-plugin", and the
+# controller loads it from there (file:// in traffic-router-plugin.yaml).
+# Nothing is downloaded when the controller starts or restarts: the image is
+# pulled once and cached on the node, and init containers do not run again
+# when only the controller container restarts. (Downloading from GitHub at
+# every start crash-looped DEV on 17 Dec, when DNS lookups failed.)
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -8,9 +16,37 @@ metadata:
 spec:
   template:
     spec:
+      initContainers:
+        - name: copy-gatewayapi-plugin
+          image: ghcr.io/argoproj-labs/rollouts-plugin-trafficrouter-gatewayapi:v0.18.0@sha256:4646e8c9ef578bfa587c3f8f1fe91fa40a6d480caea226e032a2ab6218dc5541
+          imagePullPolicy: IfNotPresent
+          command: [cp, /bin/rollouts-plugin-trafficrouter-gatewayapi, /plugin-src/gatewayapi]
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 200m, memory: 128Mi }
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999 # the image's own user
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: gatewayapi-plugin
+              mountPath: /plugin-src
       containers:
         - name: argo-rollouts
           imagePullPolicy: IfNotPresent
           resources:
             requests: { cpu: 25m, memory: 96Mi }
             limits: { cpu: 500m, memory: 256Mi, ephemeral-storage: 1Gi }
+          volumeMounts:
+            - name: gatewayapi-plugin
+              mountPath: /plugin-src
+              readOnly: true
+      volumes:
+        - name: gatewayapi-plugin
+          emptyDir:
+            sizeLimit: 128Mi # the binary is under 80 MiB
