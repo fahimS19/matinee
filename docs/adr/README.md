@@ -63,3 +63,4 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 057 | [One Jenkins job on main for all components, every check in a pinned container](0057-one-main-only-jenkins-job-and-checks-in-pinned-containers.md) | Accepted |
 | 058 | [Promotion: Jenkins commits the tags straight to main, waits on Argo CD, one approval](0058-promotion-by-jenkins-commits-to-main.md) | Accepted |
 | 059 | [PROD logs: Fluent Bit chart to CloudWatch Logs, groups made by Terraform](0059-fluent-bit-to-cloudwatch-logs-in-prod.md) | Proposed |
+| 060 | [Monitoring: the plain "prometheus" chart in both clusters instead of kube-prometheus-stack](0060-plain-prometheus-chart-in-both-clusters.md) | Proposed (replaces the stack choice of ADR-021) |

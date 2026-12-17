@@ -526,6 +526,8 @@ Approach: kube-prometheus-stack (pinned, trimmed, 3-day retention) via Argo CD i
 Done when: All targets are up in Prometheus and every dashboard shows live data from the data generator's traffic.
 ```
 
+Note 17 Dec: the plain `prometheus` chart replaces kube-prometheus-stack (ADR-060): no operator, ~100 MiB less in PROD, where ~1 GiB is left.
+
 #### Task 2 — Ship the logs to CloudWatch with Fluent Bit · #661174
 
 `Task 2 · parent: Epic 3 › Story 2 · 16 Dec → 16 Dec · 1 h`

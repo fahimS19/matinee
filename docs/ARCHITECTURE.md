@@ -296,7 +296,7 @@ k3s settings (both): bundled Traefik and ServiceLB kept (Traefik binds 80/443 on
 | `GatewayClass` `traefik`        | created by the Traefik chart                            | controller `traefik.io/gateway-controller`                                                                                                                                                              |
 | `Gateway` `matinee-gateway`     | `deploy/platform/gateway/{base,dev,prod}`, namespace `platform` | DEV: listener `http` (port 8000). PROD: `http` (8000) + `https` (8443, TLS terminate, Secret `matinee-tls`). Routes allowed from namespaces labelled `matinee.io/gateway-access: "true"`                |
 | `HTTPRoute` per exposed service | `deploy/apps/<service>/base/httproute.yaml`             | `/` → frontend, `/api/users` → user-svc, `/api/catalog` → catalog-svc, `/api/booking` → booking-svc; `PathPrefix`, no rewrite; backendRefs = stable + canary Service (weights managed by Argo Rollouts) |
-| Admin `HTTPRoute`s (DEV only)   | next to the tool they expose: `deploy/platform/mailpit/`, `deploy/platform/argocd-route/` (Prometheus later) | hosts `argocd.matinee.local`, `prometheus.matinee.local`, `mailpit.matinee.local`                                                                                                                         |
+| Admin `HTTPRoute`s (DEV only)   | next to the tool they expose: `deploy/platform/mailpit/`, `deploy/platform/argocd-route/`, `deploy/platform/monitoring/dev/` | hosts `argocd.matinee.local`, `prometheus.matinee.local`, `mailpit.matinee.local`                                                                                                                         |
 
 Listener ports 8000/8443 are Traefik's entrypoint ports inside the pod; ServiceLB publishes them on the node as 80/443. `payment-svc` and `notification-svc` have no `HTTPRoute`.
 
@@ -427,7 +427,7 @@ Rules:
 
 | Need         | Implementation                                                                                                                                                                         |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Metrics      | Prometheus (retention 3 days) scraping every `/metrics`, node-exporter, kube-state-metrics, RabbitMQ and Redis/Postgres exporters where memory allows                                  |
+| Metrics      | Prometheus (plain `prometheus` chart, ADR-060; retention 3 days, scrape 30 s) in both clusters: our five services' `/metrics`, RabbitMQ (`/metrics/per-object`), cAdvisor container CPU/memory, node-exporter, kube-state-metrics. Values `deploy/platform/monitoring/` |
 | Dashboards   | Grafana on the laptop (WSL, Docker; ADR-044) with one datasource per environment (DEV directly, PROD through SSM): platform overview, one per service (RED: rate, errors, duration), SLO, RabbitMQ queue depth                                                                                   |
 | Logs         | Fluent Bit → CloudWatch Logs `/trainee-30246/matinee/<service>` (7 days) in PROD                                                                                                       |
 | Alerts       | Alertmanager → SNS topic `trainee-30246-matinee-sns-alerts` (email). DEV → Mailpit                                                                                                     |
@@ -520,7 +520,7 @@ flowchart LR
 - Largest pods (working set): argocd-application-controller 235 MiB, mongo 117, rabbitmq 86, postgres 55, argocd-repo-server 52, payment-svc 51, argocd-server 45, External Secrets (3 pods) 119 in total, catalog-svc 2 × ~42, traefik 36, notification-svc 34, argo-rollouts 29, metrics-server 27.
 - CPU: 549m right after the rebuild, about 22 % of the instance in steady state (CloudWatch, 30-min average). The t3a baseline is 20 %, so the small surplus is paid from earned credits (ADR-054).
 
-That leaves ~1.1 GiB of headroom. It is not enough for a full kube-prometheus-stack (the ~550 MiB row above was planned for Prometheus, Alertmanager, exporters and Fluent Bit together, and canary steps add pods for a short time). Week 3 (#661173) therefore plans a lighter option for PROD: CloudWatch metrics and alarms from the server and the app, with Prometheus kept to DEV.
+That leaves ~1.1 GiB of headroom. It is not enough for a full kube-prometheus-stack (the ~550 MiB row above was planned for Prometheus, Alertmanager, exporters and Fluent Bit together, and canary steps add pods for a short time). Week 3 therefore uses the plain `prometheus` chart without the operator (ADR-060, #661173): limits server 384 MiB, Alertmanager 64, kube-state-metrics 96, node-exporter 48; Fluent Bit (ADR-059) measured 6 MiB on 16 Dec.
 
 ## 10. Cost (estimate, ~220 running hours/month)
 
@@ -572,6 +572,7 @@ matinee/
 │   │   ├── argo-rollouts/     Argo Rollouts v1.10.2 release manifest + pinned image + limits
 │   │   ├── mailpit/           DEV mail catcher + its HTTPRoute
 │   │   ├── argocd-route/      DEV HTTPRoute argocd.matinee.local
+│   │   ├── monitoring/        prometheus chart values (shared + PROD), dev/ HTTPRoute prometheus.matinee.local (ADR-060)
 │   │   ├── secrets/dev/       SealedSecrets (scripts/seal-dev-secrets.sh)
 │   │   ├── secrets/prod/      ClusterSecretStore aws-ssm + ExternalSecrets (values: scripts/put-prod-secrets.sh)
 │   │   ├── data/              kustomization pulling in the four stores (ADR-047)

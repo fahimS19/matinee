@@ -1,0 +1,22 @@
+# ADR-060 Monitoring: the plain "prometheus" chart in both clusters instead of kube-prometheus-stack
+
+- **Problem:**
+  - #661173: metrics for every service and the server in DEV and PROD, for the dashboards, the canary analysis (#661170), the alerts (#661176) and the SLOs (#661177).
+  - ADR-021 chose kube-prometheus-stack. PROD has ~1 GiB left (ARCHITECTURE §9, measured 11 Dec and 16 Dec), and the stack with its operator was planned at ~550 MiB.
+  - Prometheus must run inside each cluster: Argo Rollouts queries it from inside PROD, and alerts must fire while the laptop is off (ADR-044).
+- **Options:**
+  - (a) kube-prometheus-stack, trimmed; (b) the plain `prometheus` chart (server + Alertmanager + kube-state-metrics + node-exporter, no operator); (c) CloudWatch metrics for PROD and Prometheus only in DEV; (d) Prometheus on the laptop (WSL or another VM).
+- **Decision:** (b), the same chart and values in both clusters.
+  - Chart `prometheus` 31.3.1 (Prometheus v3.17.0, Alertmanager v0.35.1, kube-state-metrics 2.21.0, node-exporter 1.13.1), Application `monitoring` in `deploy/argocd/{dev,prod}/platform.yaml`, namespace `monitoring`, values in `deploy/platform/monitoring/` (shared file + a PROD file).
+  - Retention 3 days, scrape every 30 s. Jobs written out: our five services (`/metrics` on port `http`, labels `service`, `pod`, `rollouts_pod_template_hash`), RabbitMQ (`/metrics/per-object`, port 15692), container CPU/memory from cAdvisor (4 series kept), node-exporter and kube-state-metrics. API server and kubelet jobs and the Pushgateway are off.
+  - Limits: server 384 MiB, Alertmanager 64, kube-state-metrics 96, node-exporter 48.
+  - DEV: route `prometheus.matinee.local`. PROD: the Service gets the fixed ClusterIP `10.43.90.90`, the target of the laptop's SSM port forward.
+  - Grafana stays on the laptop (ADR-044), run by the Docker engine in WSL with `network_mode: host`, so the PROD port forward also runs inside WSL.
+- **Why:**
+  - (b) has no operator and no CRDs (~100 MiB less than (a)), and every scrape job is visible in one values file.
+  - (c) cannot drive the canary analysis without paid custom metrics, and DEV and PROD would differ.
+  - (d) is ruled out by ADR-044: PROD cannot reach the laptop, and the laptop sleeps.
+- **Consequences:**
+  - No `ServiceMonitor` or `PrometheusRule` objects: alert and SLO rules go into the chart's `serverFiles` (the Sloth CLI can write plain rule files), in #661176 and #661177.
+  - A new service is scraped only after it is added to the `matinee-services` job.
+  - Replaces the kube-prometheus-stack part of ADR-021; ADR-044 is unchanged.

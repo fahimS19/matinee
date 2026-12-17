@@ -6,3 +6,4 @@
 - **Why:** Prometheus is needed for canary analysis and SLOs; shipping logs off the node saves RAM and survives node loss; 7-day retention matches the AWS guideline.
 - **Consequences:** Logs searched in CloudWatch, metrics in Grafana.
 - **Note:** Where Grafana runs is replaced by ADR-044 (on the laptop, not in the clusters).
+- **Note:** kube-prometheus-stack is replaced by the plain `prometheus` chart in ADR-060 (17 Dec, PROD memory).

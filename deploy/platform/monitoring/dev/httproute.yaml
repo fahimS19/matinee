@@ -1,0 +1,21 @@
+# Admin route (DEV only): http://prometheus.matinee.local (Windows hosts file),
+# also the address the laptop Grafana uses for DEV (deploy/grafana).
+# Namespace "monitoring" carries matinee.io/gateway-access=true (set by the
+# Application, deploy/argocd/dev/platform.yaml), so the gateway accepts it.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: prometheus
+  labels:
+    app.kubernetes.io/name: prometheus
+    app.kubernetes.io/part-of: matinee
+spec:
+  parentRefs:
+    - name: matinee-gateway
+      namespace: platform
+  hostnames:
+    - prometheus.matinee.local
+  rules:
+    - backendRefs:
+        - name: prometheus-server
+          port: 80
