@@ -25,4 +25,5 @@
   - A new service needs its name in ServiceNotServing's regex (as in the `matinee-services` scrape job).
   - The frontend has no `/metrics`, so ServiceNotServing does not cover it; PodCrashLooping does.
   - Testing "scale to zero" means pausing auto-sync on `root` and the service's Application first; otherwise self-heal brings the replicas back before the alert's 2 minutes pass.
+  - Proven 17 Dec in PROD: booking-svc scaled to zero: the alert fired 2 minutes after the last pod stopped answering (14:42:58 UTC), the SNS email came at 14:43, the resolved email at 14:48 after the pods came back (#661176, PR #61).
   - Not covered yet: SLO burn-rate rules (#661177), backup and export job alerts beyond JobFailed (W4), the server-down case (CloudWatch alarm, #661178).
