@@ -10,7 +10,7 @@
   - Chart `prometheus` 31.3.1 (Prometheus v3.17.0, Alertmanager v0.35.1, kube-state-metrics 2.21.0, node-exporter 1.13.1), Application `monitoring` in `deploy/argocd/{dev,prod}/platform.yaml`, namespace `monitoring`, values in `deploy/platform/monitoring/` (shared file + a PROD file).
   - Retention 3 days, scrape every 30 s. Jobs written out: our five services (`/metrics` on port `http`, labels `service`, `pod`, `rollouts_pod_template_hash`), RabbitMQ (`/metrics/per-object`, port 15692), container CPU/memory from cAdvisor (4 series kept), node-exporter and kube-state-metrics. API server and kubelet jobs and the Pushgateway are off.
   - Limits: server 384 MiB, Alertmanager 64, kube-state-metrics 96, node-exporter 48.
-  - DEV: route `prometheus.matinee.local`. PROD: the Service gets the fixed ClusterIP `10.43.90.90`, the target of the laptop's SSM port forward.
+  - DEV: route `prometheus.matinee.local`. PROD: the Service is a NodePort (30090), the target of the laptop's SSM port forward. The academy policy allows `AWS-StartPortForwardingSession` (a port on the server) but refuses `AWS-StartPortForwardingSessionToRemoteHost` (tried 17 Dec), so a ClusterIP cannot be the target; the security group keeps 30090 private.
   - Grafana stays on the laptop (ADR-044), run by the Docker engine in WSL with `network_mode: host`, so the PROD port forward also runs inside WSL.
 - **Why:**
   - (b) has no operator and no CRDs (~100 MiB less than (a)), and every scrape job is visible in one values file.

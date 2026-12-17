@@ -37,11 +37,11 @@ Then, in a second WSL terminal:
 
 ```bash
 aws ssm start-session --region us-east-1 --target i-03430d8f40e292bbb \
-  --document-name AWS-StartPortForwardingSessionToRemoteHost \
-  --parameters host=10.43.90.90,portNumber=80,localPortNumber=9091
+  --document-name AWS-StartPortForwardingSession \
+  --parameters portNumber=30090,localPortNumber=9091
 ```
 
-`10.43.90.90` is the fixed ClusterIP of the PROD `prometheus-server` Service (`deploy/platform/monitoring/prometheus-values-prod.yaml`); the server itself can reach ClusterIPs, so SSM forwards to it. The instance ID changes after a rebuild (`terraform output instance_id`).
+30090 is the node port of the PROD `prometheus-server` Service (`deploy/platform/monitoring/prometheus-values-prod.yaml`). The academy policy allows only this document (a port on the server itself), not `AWS-StartPortForwardingSessionToRemoteHost`. The instance ID changes after a rebuild (`terraform output instance_id`).
 
 ## Check
 
