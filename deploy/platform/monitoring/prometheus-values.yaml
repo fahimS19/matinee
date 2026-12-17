@@ -1,5 +1,6 @@
 # Values for the prometheus-community "prometheus" chart, shared by DEV and PROD
-# (#661173, ADR-060). prometheus-values-prod.yaml adds what differs in PROD.
+# (#661173, ADR-060). prometheus-values-prod.yaml and prometheus-values-dev.yaml
+# add what differs per cluster (PROD node port, alert receiver, "env" label).
 #
 # Installed: Prometheus server, Alertmanager, kube-state-metrics, node-exporter.
 # Not installed: Pushgateway, the Prometheus Operator and Grafana (Grafana runs
@@ -31,14 +32,17 @@ alertmanager:
   resources:
     requests: { cpu: 5m, memory: 24Mi }
     limits: { cpu: 100m, memory: 64Mi }
-  # Receivers (SNS in PROD, Mailpit in DEV) and the alert rules come with #661176.
+  # Where alerts go (#661176, ADR-062). The receiver "email" is defined per
+  # cluster: SNS email in prometheus-values-prod.yaml, Mailpit in
+  # prometheus-values-dev.yaml. The rules are in serverFiles below.
   config:
     global: {}
     route:
-      receiver: "null"
+      receiver: email
       group_by: [alertname, namespace]
-    receivers:
-      - name: "null"
+      group_wait: 30s # collect alerts that fire together into one email
+      group_interval: 5m # news about a group (more alerts, resolved) at most every 5 min
+      repeat_interval: 4h # a still-firing alert is sent again after 4 h
 
 kube-state-metrics:
   resources:
@@ -52,6 +56,113 @@ prometheus-node-exporter:
 
 prometheus-pushgateway:
   enabled: false
+
+# Alert rules (#661176, ADR-062). The chart mounts this file into the server
+# and lists it in rule_files. Every alert carries the cluster's "env" label
+# (server.global.external_labels in the per-cluster file).
+serverFiles:
+  alerting_rules.yml:
+    groups:
+      - name: matinee
+        rules:
+          # Our services are Argo Rollouts, which kube-state-metrics does not
+          # know. So: the Service exists, but no running pod of it answers
+          # /metrics (scaled to zero, every pod crashed or unready to scrape).
+          - alert: ServiceNotServing
+            expr: |
+              count by (namespace, service) (kube_service_info{namespace="matinee", service=~"user-svc|catalog-svc|booking-svc|payment-svc|notification-svc"})
+              unless on (namespace, service)
+              count by (namespace, service) (up{job="matinee-services"} == 1)
+            for: 2m
+            labels: { severity: critical }
+            annotations:
+              summary: "{{ $labels.service }} has no running pod that answers"
+              description: "No pod of {{ $labels.service }} has answered GET /metrics for 2 minutes."
+
+          - alert: PodCrashLooping
+            expr: max_over_time(kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff"}[5m]) >= 1
+            for: 5m
+            labels: { severity: critical }
+            annotations:
+              summary: "{{ $labels.namespace }}/{{ $labels.pod }} is crash-looping"
+              description: "Container {{ $labels.container }} keeps restarting (CrashLoopBackOff) for 5 minutes."
+
+          # Deployments and StatefulSets: Argo CD, Traefik, Mailpit, the data stores.
+          - alert: DeploymentUnavailable
+            expr: kube_deployment_status_replicas_available < kube_deployment_spec_replicas
+            for: 10m
+            labels: { severity: warning }
+            annotations:
+              summary: "Deployment {{ $labels.namespace }}/{{ $labels.deployment }} is missing pods"
+              description: "Fewer available pods than wanted for 10 minutes."
+          - alert: StatefulSetUnavailable
+            expr: kube_statefulset_status_replicas_ready < kube_statefulset_replicas
+            for: 10m
+            labels: { severity: critical }
+            annotations:
+              summary: "StatefulSet {{ $labels.namespace }}/{{ $labels.statefulset }} is missing pods"
+              description: "Fewer ready pods than wanted for 10 minutes (a data store is down)."
+
+          # notification.booking-confirmed.dlq: messages that failed 6 times or were rejected.
+          - alert: DeadLetterQueueNotEmpty
+            expr: rabbitmq_queue_messages{queue=~".*\\.dlq"} > 0
+            for: 1m
+            labels: { severity: warning }
+            annotations:
+              summary: "{{ $value }} message(s) in {{ $labels.queue }}"
+              description: "A message could not be handled and was dead-lettered. Read it in the RabbitMQ UI."
+
+          # More than 20 messages waiting and still more than 15 minutes ago:
+          # the consumer is down or slower than the producers.
+          - alert: QueueGrowing
+            expr: |
+              rabbitmq_queue_messages_ready{queue!~".*\\.dlq"} > 20
+              and delta(rabbitmq_queue_messages_ready{queue!~".*\\.dlq"}[15m]) > 0
+            for: 5m
+            labels: { severity: warning }
+            annotations:
+              summary: "Queue {{ $labels.queue }} is growing ({{ $value }} ready)"
+              description: "Messages are added faster than they are consumed."
+
+          - alert: DiskAlmostFull
+            expr: 1 - node_filesystem_avail_bytes{fstype=~"ext4|xfs"} / node_filesystem_size_bytes{fstype=~"ext4|xfs"} > 0.80
+            for: 10m
+            labels: { severity: warning }
+            annotations:
+              summary: "Disk {{ $labels.mountpoint }} is {{ $value | humanizePercentage }} full"
+              description: "More than 80 % used for 10 minutes."
+
+          - alert: NodeMemoryHigh
+            expr: 1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes > 0.90
+            for: 10m
+            labels: { severity: warning }
+            annotations:
+              summary: "Server memory is {{ $value | humanizePercentage }} used"
+              description: "More than 90 % of the server's memory used for 10 minutes."
+
+          # Working set (what the OOM killer counts) against the container's limit.
+          - alert: ContainerMemoryNearLimit
+            expr: |
+              max by (namespace, pod, container) (container_memory_working_set_bytes{container!=""})
+              / on (namespace, pod, container)
+              max by (namespace, pod, container) (kube_pod_container_resource_limits{resource="memory"})
+              > 0.90
+            for: 10m
+            labels: { severity: warning }
+            annotations:
+              summary: "{{ $labels.namespace }}/{{ $labels.pod }} ({{ $labels.container }}) is at {{ $value | humanizePercentage }} of its memory limit"
+              description: "Above 90 % of the limit for 10 minutes; the next step is an OOM kill."
+
+          # A CronJob keeps its last failed Job, so "failed" alone would stay
+          # true for days. Only Jobs started in the last hour count.
+          - alert: JobFailed
+            expr: |
+              kube_job_failed{condition="true"} == 1
+              and on (namespace, job_name) (time() - kube_job_status_start_time < 3600)
+            labels: { severity: warning }
+            annotations:
+              summary: "Job {{ $labels.namespace }}/{{ $labels.job_name }} failed"
+              description: "Read its pod's log: kubectl -n {{ $labels.namespace }} logs job/{{ $labels.job_name }}"
 
 # The chart's default jobs, each switched on or off on purpose.
 scrapeConfigs:

@@ -1,4 +1,4 @@
-# PROD additions to prometheus-values.yaml (#661173, ADR-060).
+# PROD additions to prometheus-values.yaml (#661173, ADR-060; alerts #661176, ADR-062).
 
 server:
   service:
@@ -9,3 +9,32 @@ server:
     # not public.
     type: NodePort
     nodePort: 30090
+  global:
+    # Added to every alert this Prometheus sends; the email subject shows it.
+    external_labels:
+      env: prod
+
+# Alertmanager publishes to the SNS topic made in infra/terraform/prod/alerts.tf
+# (#661176, ADR-062); SNS emails every confirmed subscriber. No key is set:
+# the AWS SDK in Alertmanager takes role-ec2's credentials from the instance
+# metadata (IMDSv2, hop limit 2, so pods reach it), and role-ec2 may
+# sns:Publish to this one topic (iam.tf).
+alertmanager:
+  config:
+    receivers:
+      - name: email
+        sns_configs:
+          - topic_arn: arn:aws:sns:us-east-1:072262450408:trainee-30246-matinee-sns-alerts
+            sigv4:
+              region: us-east-1
+            send_resolved: true
+            # SNS email subjects must be at most 100 characters.
+            subject: '[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }} ({{ .CommonLabels.env }})'
+            message: |-
+              {{ range .Alerts }}{{ .Status | toUpper }}: {{ .Labels.alertname }} ({{ .Labels.severity }})
+              {{ .Annotations.summary }}
+              {{ .Annotations.description }}
+              Since: {{ .StartsAt.Format "2006-01-02 15:04:05 MST" }}
+              Labels: {{ range .Labels.SortedPairs }}{{ .Name }}={{ .Value }} {{ end }}
+
+              {{ end }}
