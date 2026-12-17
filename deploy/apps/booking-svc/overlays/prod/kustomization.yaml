@@ -18,3 +18,16 @@ patches:
       - op: replace
         path: /spec/replicas
         value: 2
+  # DELIBERATELY BROKEN RELEASE for the rollback test (#661171); reverted right
+  # after. A wrong catalog address: /readyz (DB + Redis) stays green, but the
+  # seat map answers 503. Set in the pod template (env wins over envFrom), so
+  # it starts a canary and the stable pods keep the good ConfigMap value.
+  - target:
+      kind: Rollout
+      name: booking-svc
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: CATALOG_URL
+          value: "http://catalog-svc-broken:8080"
