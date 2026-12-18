@@ -9,6 +9,15 @@ RUN npm run build && npm prune --omit=dev
 
 # Runtime stage: compiled JavaScript + production node_modules only.
 FROM node:24.23.0-alpine3.24
+# Security fixes (ADR-066): Alpine 3.24 packages newer than the base image
+# (busybox, openssl), and no npm, npx or corepack: the container runs only
+# "node", and npm's bundled packages (its own copy of tar) had HIGH findings.
+# Jenkins passes today's date: a new value makes Docker run the upgrade again
+# instead of reusing a cached layer with older packages.
+ARG SECURITY_UPDATES_DATE
+RUN apk upgrade --no-cache \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build /src/package.json ./

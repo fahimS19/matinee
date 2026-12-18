@@ -266,6 +266,6 @@ gofmt -l .; go vet ./...
 
 ## Container
 
-Same image layout as user-svc: `golang:1.27.4-alpine3.24` build, `gcr.io/distroless/static:nonroot` (digest-pinned) runtime, uid 65532, read-only root FS, `HEALTHCHECK` = `/app healthcheck` (GETs its own `/readyz`, i.e. PostgreSQL + Redis; `healthcheck.go`, ADR-043).
+Same image layout as user-svc: `golang:1.27.5-alpine3.24` build, `gcr.io/distroless/static:nonroot` (digest-pinned) runtime, uid 65532, read-only root FS, `HEALTHCHECK` = `/app healthcheck` (GETs its own `/readyz`, i.e. PostgreSQL + Redis; `healthcheck.go`, ADR-043).
 
 In docker compose (README.md "Run locally") it gets only the public key (`/run/secrets/jwt_public_key`) and starts after PostgreSQL, Redis, catalog-svc and payment-svc are healthy and `rabbitmq-init` has created the queues, so the first event already has a queue.

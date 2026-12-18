@@ -1,5 +1,7 @@
 # Build stage: compile a static binary (no C library needed at runtime).
-FROM golang:1.27.4-alpine3.24 AS build
+# 1.27.5: the Go standard library compiled into the binary had fixed HIGH
+# findings in 1.27.4 (net/http, mime; ADR-066).
+FROM golang:1.27.5-alpine3.24 AS build
 WORKDIR /src
 # Dependencies first, so this layer is cached until go.mod/go.sum change.
 COPY go.mod go.sum ./

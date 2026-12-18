@@ -115,7 +115,7 @@ gofmt -l .; go vet ./...
 
 ## Container
 
-`Dockerfile`: built with `golang:1.27.4-alpine3.24` (static binary, `CGO_ENABLED=0`), run on `gcr.io/distroless/static:nonroot` pinned by digest: uid 65532, no shell, read-only root FS, port 8080. `schema.sql` is embedded in the binary.
+`Dockerfile`: built with `golang:1.27.5-alpine3.24` (static binary, `CGO_ENABLED=0`), run on `gcr.io/distroless/static:nonroot` pinned by digest: uid 65532, no shell, read-only root FS, port 8080. `schema.sql` is embedded in the binary.
 
 Healthcheck: distroless has no curl, so the image's `HEALTHCHECK` runs `/app healthcheck`: the binary itself GETs `http://127.0.0.1:$PORT/readyz` (2 s timeout) and exits 0 on 200, else 1 (`healthcheck.go`, tested in `healthcheck_test.go`; ADR-043). Kubernetes uses its own HTTP probe instead.
 

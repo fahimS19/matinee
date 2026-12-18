@@ -204,6 +204,6 @@ In the RabbitMQ UI, `notification.booking-confirmed.dlq` → *Get messages* show
 
 ## Container
 
-`Dockerfile`: same layout as payment-svc (`python:3.14.10-slim-trixie`, venv from `constraints.txt` (ADR-042), uid 10001, read-only root FS, `python -m notification_svc`). `HEALTHCHECK`: Python's `urllib` on `/readyz`, so the container is healthy only while it consumes.
+`Dockerfile`: same layout as payment-svc (`python:3.14.11-slim-trixie`, no pip at runtime, venv from `constraints.txt` (ADR-042), uid 10001, read-only root FS, `python -m notification_svc`). `HEALTHCHECK`: Python's `urllib` on `/readyz`, so the container is healthy only while it consumes.
 
 In docker compose: `SMTP_HOST=mailpit`, `SMTP_PORT=1025`. It starts after `rabbitmq-init` has imported the topology, so its own declaration finds identical objects (a no-op). No published port.

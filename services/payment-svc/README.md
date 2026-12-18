@@ -153,6 +153,6 @@ Lint:
 
 ## Container
 
-`Dockerfile`: the build stage (`python:3.14.10-slim-trixie`) creates `/opt/venv` and runs `pip install -c constraints.txt .`. That is not editable, so `schema.sql` and compiled `.pyc` files are in the venv. `constraints.txt` pins every runtime dependency, transitive ones too (ADR-042); its header has the command to regenerate it after a `pyproject.toml` change. The runtime has only the venv, uid 10001, `PYTHONDONTWRITEBYTECODE=1`, a read-only root FS, and `python -m payment_svc`. `HEALTHCHECK`: Python's `urllib` on `/readyz`.
+`Dockerfile`: the build stage (`python:3.14.11-slim-trixie`) creates `/opt/venv` and runs `pip install -c constraints.txt .`. That is not editable, so `schema.sql` and compiled `.pyc` files are in the venv. `constraints.txt` pins every runtime dependency, transitive ones too (ADR-042); its header has the command to regenerate it after a `pyproject.toml` change. The runtime has only the venv (pip removed from it and from the system Python, ADR-066), uid 10001, `PYTHONDONTWRITEBYTECODE=1`, a read-only root FS, and `python -m payment_svc`. `HEALTHCHECK`: Python's `urllib` on `/readyz`.
 
 In docker compose it has no published port and no gateway route; only booking-svc calls it (`http://payment-svc:8080`).
