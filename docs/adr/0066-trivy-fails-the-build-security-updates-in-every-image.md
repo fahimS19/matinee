@@ -1,0 +1,33 @@
+# ADR-066 Trivy fails the build on fixable HIGH/CRITICAL findings; every image takes its security updates at build time — Proposed
+
+- **Problem:**
+  - ADR-057 ran Trivy as report only (`--exit-code 0`), so an image with known, fixable HIGH or CRITICAL issues could still reach PROD. The Checkpoint 3 review (3.2) asks for a gate.
+  - On 18 Dec, the eight images built from `main` with the same pinned Trivy (0.77.0) and flags as Jenkins all had findings, including the two Go services that were clean on 14 Dec:
+    - frontend: 33 (Alpine packages of the nginx base image: busybox, curl, openssl, musl, zlib, libxml2, ...).
+    - catalog-svc: 13 Alpine (busybox, openssl) and 22 in npm's bundled `tar`.
+    - payment-svc, notification-svc, data-generator, data-export: 11 Debian (glibc, openssl, zstd, passwd) and 5 Python packages bundled inside pip (urllib3, msgpack, setuptools), in the venv and in the system Python.
+    - user-svc, booking-svc: 6 in the Go 1.27.4 standard library compiled into the binary (net/http, mime), fixed in 1.27.5.
+  - None was in our own code or our own dependencies. New findings appear every few days because the Trivy database changes, not our code.
+  - The 14 Dec test of `apk upgrade` on the DEV VM left a cached layer. Docker reused it on 18 Dec (`--pull` refreshes only the base image), so busybox stayed one release behind the fix.
+- **Options:**
+  - Gate: (a) keep report only; (b) fail on every HIGH/CRITICAL; (c) fail on HIGH/CRITICAL that have a fixed version (`--ignore-unfixed --exit-code 1`), with exceptions listed in `.trivyignore`.
+  - Base images: (d) wait for newer base image tags; (e) newer pinned tags where they exist, plus a package upgrade in the runtime stage; (f) other base images (distroless for Node and Python).
+  - Cache: (g) `docker build --no-cache`; (h) a build argument with today's date in front of the upgrade.
+- **Decision:** (c), (e), (h).
+  - Jenkins runs Trivy with `--exit-code 1`; a failed scan stops the component before the push to ECR, so nothing reaches DEV or PROD. The table is printed in the log and kept as a build artifact `trivy-<component>-<tag>.txt`, for both passed and failed scans.
+  - An accepted exception goes in `.trivyignore` at the repository root, one CVE per line with a comment (reason, date, ticket). There is none today, so the file does not exist yet.
+  - Go: `golang:1.27.5-alpine3.24` (Dockerfiles and the pipeline's Go test container).
+  - Python: `python:3.14.11-slim-trixie` (Dockerfiles and the pipeline's Python test container); the runtime stage runs `apt-get upgrade` and removes pip from the system Python; the build stage removes pip from the venv after the install.
+  - Node (catalog-svc): runtime stage `apk upgrade` and no npm, npx or corepack (the container runs only `node`).
+  - frontend: runtime stage `apk upgrade` (as root, then back to uid 101).
+  - Each upgrade comes right after `ARG SECURITY_UPDATES_DATE`; Jenkins passes today's UTC date, so the upgrade layer is rebuilt once a day and cached for the rest of the day.
+- **Why:**
+  - (c) blocks what we can fix. A finding without a fix (b) would block every build for something nobody can change; `.trivyignore` keeps each exception visible and reviewed.
+  - (e) keeps the reviewed base images (ADR-043) and fixes them in two lines each. (f) would change runtime behaviour (no shell for healthchecks and seed jobs) in the last week.
+  - (h) costs one upgrade layer per image per day; (g) would also rebuild `npm ci` and `go mod download` every time on the slow DEV VM.
+  - Removing npm and pip removes code that never runs in the container, and its findings with it.
+- **Consequences:**
+  - An image built today is not reproducible byte for byte tomorrow (the upgrade picks newer packages). The image digest in ECR (immutable tags, ADR-019) is the record of what ran.
+  - A new CVE in a base package can stop a build of an unchanged service. The fix is the next day's build (new upgrade layer), a newer base tag, or a `.trivyignore` entry with a reason.
+  - Images already in ECR are not scanned again by Jenkins; ECR scan on push still lists them.
+  - ADR-057 stays Accepted except its Trivy line (report only), which this record replaces.

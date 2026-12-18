@@ -177,7 +177,7 @@ Optional: press **Ctrl+C** during a run. You'll see `stop requested`, the attemp
 
 ## Container (docker compose)
 
-`Dockerfile`: `python:3.14.10-slim-trixie`, installed into `/opt/venv`, uid 10001, read-only root FS, no port and no healthcheck (it runs once). In the compose stack it is under profile `tools` and goes through the gateway (`BASE_URL=http://gateway:8000`), as the CronJob will:
+`Dockerfile`: `python:3.14.11-slim-trixie`, installed into `/opt/venv` (no pip at runtime, ADR-066), uid 10001, read-only root FS, no port and no healthcheck (it runs once). In the compose stack it is under profile `tools` and goes through the gateway (`BASE_URL=http://gateway:8000`), as the CronJob will:
 ```powershell
 docker compose --profile tools run --rm data-generator; "exit code: $LASTEXITCODE"
 ```
