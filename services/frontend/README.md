@@ -127,7 +127,7 @@ Tests (Vitest, node environment, no DOM library): the api module with a stubbed 
 
 ## Container
 
-`Dockerfile`: `node:24.23.0-alpine3.24` runs `npm ci` and `npm run build`, then `nginxinc/nginx-unprivileged:1.31.7-alpine3.24` (uid 101, port 8080) serves `dist/` with `nginx.conf`:
+`Dockerfile`: `node:24.23.0-alpine3.24` runs `npm ci` and `npm run build`, then `nginxinc/nginx-unprivileged:1.31.7-alpine3.24` with `apk upgrade` at build (ADR-066; uid 101, port 8080) serves `dist/` with `nginx.conf`:
 - `GET /healthz` → `200 {"status":"ok"}` (the image's `HEALTHCHECK`);
 - one JSON log line per request, with the `X-Request-ID` the app sent;
 - `/assets/…` cached for a year (Vite puts a hash in the names); `/posters/…` and `/assets/…` give a plain 404 when missing;
