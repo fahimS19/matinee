@@ -8,13 +8,18 @@
 # Prometheus keeps can be traced to one job.
 
 server:
-  retention: 3d # ARCHITECTURE.md §7
+  # 7 days: the SLO window (#661177, ADR-063); with less, the 7-day SLO numbers
+  # would only cover what is kept. The size cap is the real disk limit:
+  # local-path does not enforce the volume size below, and the oldest data
+  # is deleted first when the cap is reached.
+  retention: 7d
+  retentionSize: 1GB
   global:
     scrape_interval: 30s
     scrape_timeout: 10s
     evaluation_interval: 30s
   persistentVolume:
-    size: 2Gi # local-path; 3 days of this cluster's series need a few hundred MiB
+    size: 2Gi # local-path; capped at 1GB by retentionSize above
   resources:
     requests: { cpu: 50m, memory: 160Mi }
     limits: { cpu: 500m, memory: 384Mi }

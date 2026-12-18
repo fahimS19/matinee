@@ -1,0 +1,31 @@
+# 7-day SLO period for Sloth (#661177, ADR-063). Sloth ships only 28d and 30d;
+# these numbers are Sloth's own example examples/windows/7d.yaml (v0.16.0).
+#
+# Each alert fires when BOTH windows burn faster than
+#   burn rate = errorBudgetPercent / 100 * 7d / longWindow
+# page quick: 8 % of the week's budget in 1 h    -> burn rate 13.44
+# page slow : 12.5 % in 6 h                      -> burn rate 3.5
+# ticket quick: 20 % in 1 d                      -> burn rate 1.4
+# ticket slow : 42 % in 3 d                      -> burn rate 0.98
+apiVersion: sloth.slok.dev/v1
+kind: AlertWindows
+spec:
+  sloPeriod: 7d
+  page:
+    quick:
+      errorBudgetPercent: 8
+      shortWindow: 5m
+      longWindow: 1h
+    slow:
+      errorBudgetPercent: 12.5
+      shortWindow: 30m
+      longWindow: 6h
+  ticket:
+    quick:
+      errorBudgetPercent: 20
+      shortWindow: 2h
+      longWindow: 1d
+    slow:
+      errorBudgetPercent: 42
+      shortWindow: 6h
+      longWindow: 3d
