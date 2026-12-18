@@ -576,6 +576,8 @@ Approach: SLO 1: 99.5 % of booking API requests non-5xx; SLO 2: 95 % under 500 m
 Done when: The SLO dashboard shows current values and error budget, and the burn-rate alerts are loaded.
 ```
 
+Note 18 Dec: done as planned with Sloth v0.16.0 and 7-day windows (ADR-063, PR #63). No operator (ADR-060), so the rules are a plain rule file of the Prometheus chart, not a `PrometheusRule`. Prometheus keeps 7 days now (capped at 1 GiB), as the window needs. Proven the same morning: rules loaded and the 4 burn-rate alert rules inactive in PROD; PROD dashboard at 04:14 UTC: availability 100 %, latency 100 %, error budget 100 % left; DEV (slow VM) latency 97.87 % with 57.5 % budget left, and its burn-rate alert reached Mailpit (firing 03:59 UTC, resolved 04:09, firing again 04:14). The 7-day values start at the deploy and cover a full week from 25 Dec.
+
 #### Task 3 — Add the CloudWatch watchdog and the start/stop schedule, and prepare the checkpoint 3 evidence · #661178
 
 `Task 3 · parent: Epic 3 › Story 3 · 18 Dec → 18 Dec · 3 h`

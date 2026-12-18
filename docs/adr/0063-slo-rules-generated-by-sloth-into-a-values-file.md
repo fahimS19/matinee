@@ -27,4 +27,6 @@
   - Prometheus' disk use grows towards 1 GB per cluster; the oldest data is deleted first.
   - No traffic, no SLO value: on a cluster without requests the panels stay empty. The data generator or a demo booking gives values.
   - The change of the server's arguments restarts the Prometheus pod once (strategy Recreate): a minute without scrapes.
-  - Proof: see #661177 in BUILD_PLAN.md.
+  - The 7-day values are built from the recorded 5-minute ratios, so they start when the rules were deployed (18 Dec, 04:00 UTC) and cover a full week only from 25 Dec. Earlier incidents (the #661171 rollback test) are not in them.
+  - Prometheus reads `1GB` as 1 GiB (flags page: `storage.tsdb.retention.size` 1GiB).
+  - Proven 18 Dec (#661177, PR #63): in PROD the 6 Sloth groups are loaded and the 4 burn-rate alert rules inactive; the SLO dashboard showed availability 100 %, latency 100 %, error budget 100 % left at 04:14 UTC. In DEV (slow VM) latency was 97.87 % with 57.5 % of the budget left, and `BookingApiLatencyBudgetBurn` reached Mailpit (firing 03:59:15 UTC, resolved 04:09:57, firing 04:14:56).
