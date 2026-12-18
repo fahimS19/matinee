@@ -24,7 +24,7 @@ One pipeline job runs `ci/pipelines/services.Jenkinsfile` for every new commit o
 | Lint + unit tests | per component, in its Dockerfile's base image: Go `gofmt -l`, `go vet`, `go test`; Node `npm ci`, `npm run lint`, `npm test`; Python `ruff check`, `ruff format --check`, `pytest` | a linter or test fails |
 | Semgrep 1.189.0 | per component, rule set `p/default` | a rule marked ERROR matches |
 | docker build | per component, image `matinee-ci/<name>:<tag>` on the VM | the build fails |
-| Trivy 0.77.0 | per component, on the saved image | never: report only, lists fixable HIGH/CRITICAL findings (ADR-057) |
+| Trivy 0.77.0 | per component, on the saved image | a HIGH or CRITICAL finding that has a fixed version (`--ignore-unfixed --exit-code 1`); the table is printed and kept as a build artifact `trivy-<name>-<tag>.txt`; accepted exceptions go in `.trivyignore` with a reason (ADR-066) |
 | Push to ECR | per component, after all its checks | the push fails |
 | Deploy to DEV (ADR-058) | once for the pushed components: commit `refs #<ticket> deploy dev …` to `main` (deploy key), wait for the Argo CD Applications to show the new image Synced + Healthy, smoke tests through the DEV gateway | push rejected, not healthy within 15 min, or a smoke test gets the wrong status code |
 | Approve PROD | `input` "Deploy … to PROD?" | no answer within 30 min, or Abort (build aborted, PROD unchanged) |

@@ -69,3 +69,4 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 063 | [SLOs: Sloth-generated rules in a values file, 7-day windows, 7-day retention](0063-slo-rules-generated-by-sloth-into-a-values-file.md) | Proposed (implements ADR-060 for SLOs) |
 | 064 | [Watchdog: two CloudWatch status-check alarms, recover and reboot, email by SNS](0064-cloudwatch-watchdog-recover-and-reboot-alarms.md) | Proposed (implements ADR-022 for the server) |
 | 065 | [Data export: no MinIO in DEV, runs at 18:00, raw files written only if new](0065-data-export-in-dev-without-minio-export-at-18-00.md) | Proposed (changes the DEV line and the time of ADR-025) |
+| 066 | [Trivy fails the build on fixable HIGH/CRITICAL; every image takes its security updates at build time](0066-trivy-fails-the-build-security-updates-in-every-image.md) | Proposed (changes the Trivy line of ADR-057) |

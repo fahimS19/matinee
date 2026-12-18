@@ -181,7 +181,7 @@ flowchart LR
 ```
 
 1. Pull request → reviewed and merged; branches are not built (ADR-057).
-2. Merge to `main` → Jenkins runs gitleaks, lint, unit tests, Semgrep, Docker build and Trivy (report only) for the changed services only, then pushes the image to ECR as `<git-short-sha>`: one job on `main`, each tool in its own pinned container (ADR-057).
+2. Merge to `main` → Jenkins runs gitleaks, lint, unit tests, Semgrep, Docker build and Trivy (a fixable HIGH/CRITICAL finding stops the build, ADR-066) for the changed services only, then pushes the image to ECR as `<git-short-sha>`: one job on `main`, each tool in its own pinned container (ADR-057).
 3. Jenkins commits the tag to the DEV overlay; Argo CD DEV syncs; Jenkins waits for health and runs smoke tests.
 4. Approval step in Jenkins ("Deploy <service> <sha> to PROD?").
 5. Jenkins commits the **same tag** to the PROD overlay; Argo CD PROD syncs.
@@ -229,7 +229,7 @@ Secrets: database passwords, MongoDB and RabbitMQ logins, JWT key pair, Databric
 - Default-deny NetworkPolicies with explicit allows (e.g. only booking-svc may call payment-svc).
 - Per-service database logins; JWT private key only in user-svc.
 - Least-privilege IAM roles with the boundary; no SSH; IMDSv2; private, encrypted buckets.
-- Supply chain: pinned images, Trivy (lists fixable HIGH/CRITICAL; report only for now, ADR-057), Semgrep, gitleaks, immutable ECR tags, scan on push.
+- Supply chain: pinned images, Trivy (a fixable HIGH/CRITICAL finding fails the build, ADR-066), Semgrep, gitleaks, immutable ECR tags, scan on push.
 - Data privacy: exports carry user IDs only; card numbers never stored (last 4 digits only).
 
 ## 12. Data flow (must-have 8)
@@ -281,9 +281,9 @@ Local measurement before that: the whole app with its data stores uses ~530 MiB.
 
 | Component | Version |
 |---|---|
-| Go | 1.27.4 |
+| Go | 1.27.5 |
 | Node.js | 24.23.0 |
-| Python | 3.14.10 |
+| Python | 3.14.11 |
 | PostgreSQL | 18.7 |
 | MongoDB | 8.0.38 |
 | Redis | 8.12.0 |

@@ -5,7 +5,7 @@
 //   1. find the components that need work;
 //   2. gitleaks over the commits this build brings (once, not per component);
 //   3. per component: lint + unit tests -> Semgrep -> docker build -> Trivy
-//      -> push to ECR;
+//      (fixable HIGH/CRITICAL fail) -> push to ECR;
 //   4. promotion (#661169, ADR-019, ADR-058): commit the new tags to the DEV
 //      overlays, wait until Argo CD runs them in DEV, smoke-test DEV through
 //      the gateway, ask for approval, then commit the same tags to the PROD
@@ -36,9 +36,9 @@ def components = [
 // Toolchains: the same base images as the services' build stages, so the
 // tests run on the versions that build the images.
 def toolchainImages = [
-  go    : 'golang:1.27.4-alpine3.24',
+  go    : 'golang:1.27.5-alpine3.24',
   node  : 'node:24.23.0-alpine3.24',
-  python: 'python:3.14.10-slim-trixie',
+  python: 'python:3.14.11-slim-trixie',
 ]
 
 // Scanners, pinned by tag and digest.
@@ -243,22 +243,40 @@ pipeline {
                 dockerRun(semgrepImage, 'semgrep', "/work/${c.folder}",
                           'scan --config p/default --severity ERROR --error --metrics=off --disable-version-check --quiet .')
 
+                // SECURITY_UPDATES_DATE = today (UTC). The Alpine and Debian
+                // runtime stages declare it just before "apk upgrade" or
+                // "apt-get upgrade", so that layer is built again once a day
+                // instead of reused from the cache with older packages (ADR-066).
+                // The Go images (distroless, no package manager) ignore it.
                 echo "${name}: docker build"
                 sh """
                   docker build --pull \\
+                    --build-arg SECURITY_UPDATES_DATE=\$(date -u +%F) \\
                     --label org.opencontainers.image.revision=${c.tag} \\
                     --label org.opencontainers.image.source=https://github.com/fahimS19/matinee \\
                     -t ${image} ${c.folder}
                   docker save -o .ci/image.tar ${image}
                 """
 
-                // Lists HIGH and CRITICAL findings that have a fixed version, but
-                // does not fail the build (exit code 0): most come from the base
-                // images, and fixing them is tracked separately (ADR-057).
+                // A HIGH or CRITICAL finding that has a fixed version fails the
+                // build (exit code 1), so the image is never pushed (ADR-066).
+                // Findings without a fix yet are not counted (--ignore-unfixed).
+                // A finding that must stay goes in .trivyignore at the repository
+                // root, with a reason; Trivy reads it from /work by itself.
+                // The table goes to a file that is printed and kept with the
+                // build (Build Artifacts) whether the scan passes or fails.
                 // --timeout 30m: the first run downloads the ~80 MB database.
-                echo "${name}: Trivy (report only)"
-                dockerRun(trivyImage, 'trivy', '/work',
-                          'image --input /work/.ci/image.tar --cache-dir /cache/trivy --timeout 30m --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 0 --no-progress')
+                echo "${name}: Trivy"
+                def report = ".ci/trivy-${name}-${c.tag}.txt"
+                try {
+                  dockerRun(trivyImage, 'trivy', '/work',
+                            "image --input /work/.ci/image.tar --cache-dir /cache/trivy --timeout 30m --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress --format table --output /work/${report}")
+                } finally {
+                  if (fileExists(report)) {
+                    sh "cat ${report}"
+                    archiveArtifacts artifacts: report
+                  }
+                }
 
                 echo "${name}: push to ECR"
                 withCredentials([string(credentialsId: 'aws-access-key-id', variable: 'AWS_ACCESS_KEY_ID'),
