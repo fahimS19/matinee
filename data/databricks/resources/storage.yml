@@ -1,0 +1,16 @@
+# The schema and the volume the export job uploads into:
+# /Volumes/workspace/matinee/landing/<entity>/date=YYYY-MM-DD/<file>
+resources:
+  schemas:
+    matinee:
+      catalog_name: ${var.catalog}
+      name: ${var.schema}
+      comment: Matinee daily bookings report (bronze, silver, gold); managed by the bundle in data/databricks
+
+  volumes:
+    landing:
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.matinee.name}
+      name: landing
+      volume_type: MANAGED
+      comment: Copies of the raw daily files from s3://trainee-30246-matinee-s3-data-raw
