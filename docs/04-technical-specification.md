@@ -134,7 +134,7 @@ flowchart TB
 | Storage | gp3, 30 GB total: root 20 GB + data 10 GB at `/mnt/data` for all volumes (ADR-033; the academy policy allows gp3 ≤ 30 GB per volume); both encrypted (`aws/ebs`); the data volume survives a server rebuild (ADR-050) |
 | Public IP | Auto-assigned, changes on each start; read with `aws ec2 describe-instances`; from Phase 3 a boot script sends it by SNS email (not to SSM: the boundary has no `ssm:PutParameter`, ADR-049) |
 | Start / stop | EventBridge Scheduler, start 09:00 and stop 19:00 Mon–Fri, Asia/Dhaka, calling the EC2 API as `role-scheduler` (ADR-056; in place since 11 Dec); k3s starts by itself and the app becomes healthy without manual steps (ADR-024) |
-| Watchdog | CloudWatch alarm on `StatusCheckFailed` → auto-recover + SNS |
+| Watchdog | Two CloudWatch alarms on the EC2 status checks: system check failed 2 min → recover to a healthy host; instance check failed 3 min → reboot; both send an SNS email when they fire and when they clear (ADR-064; AWS allows "recover" only on the system check) |
 | Registry | ECR repo per component `trainee-30246-matinee-ecr-<component>`, tag immutability, scan on push (`infra/terraform/prod/ecr.tf`) |
 | Buckets | `-s3-iac-state`, `-s3-backup` (14-day lifecycle), `-s3-data-raw` (never deleted); all private, block public access, SSE-S3 |
 

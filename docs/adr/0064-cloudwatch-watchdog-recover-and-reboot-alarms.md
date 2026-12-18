@@ -1,0 +1,28 @@
+# ADR-064 Watchdog: two CloudWatch status-check alarms, recover and reboot, email by SNS
+
+- **Problem:**
+  - #661178: Prometheus and Alertmanager run on the PROD server. When the whole server is down, nothing on it can send an alert. ADR-022 planned "a CloudWatch alarm on `StatusCheckFailed` with auto-recover and SNS".
+  - AWS accepts the recover action only on an alarm on `StatusCheckFailed_System` (AWS's side: host hardware, power, network). `StatusCheckFailed` also counts the instance check, so one alarm on it cannot carry "recover".
+  - The more likely failure on a 4 GiB single-node k3s server is on our side (kernel hang, out of memory, network down inside the OS). That shows only in `StatusCheckFailed_Instance`, and moving to another host does not fix it.
+  - The server is stopped every night and at weekends (ADR-056). A stopped server sends no status checks.
+- **Options:**
+  - (a) One alarm on `StatusCheckFailed_System` with recover + SNS; an OS hang is not reported.
+  - (b) (a) plus an alarm on `StatusCheckFailed_Instance` with reboot + SNS.
+  - (c) (b) without the reboot: email only, a person reboots.
+  - Missing data: (d) `missing` (INSUFFICIENT_DATA every night, then an "OK" email every morning) or (e) `notBreaching` (stays OK while stopped).
+- **Decision:** (b) and (e), in `infra/terraform/prod/watchdog.tf`.
+  - `trainee-30246-matinee-alarm-ec2-system`: `StatusCheckFailed_System`, Maximum ≥ 1 for 2 periods of 1 min → `arn:aws:automate:us-east-1:ec2:recover` + the alerts topic.
+  - `trainee-30246-matinee-alarm-ec2-instance`: `StatusCheckFailed_Instance`, Maximum ≥ 1 for 3 periods of 1 min → `arn:aws:automate:us-east-1:ec2:reboot` + the alerts topic.
+  - Both: `ok_actions` = the alerts topic, so the email "the server is back" also arrives; `treat_missing_data = notBreaching`; the 5 tags.
+- **Why:**
+  - (b) reports both kinds of "server down" and fixes each the way that works: a new host for a hardware fault, a reboot for an OS hang. After either, the server comes back with no manual step (k3s from systemd, data volume from `/etc/fstab`, Argo CD syncs; shown by the schedule test, ADR-056).
+  - (c) would leave the server down until someone reads the email; the reboot costs a few minutes of downtime that the hang already causes.
+  - The instance alarm waits one minute longer (3 min) than the system alarm (2 min), so a short blip does not reboot the server.
+  - (e): a stopped server is not a broken server. The scheduled stop is already expected, and the daily OK email would teach people to ignore the topic.
+  - Allowed by the academy policies: the access policy gives `cloudwatch:PutMetricAlarm` on `alarm:trainee-30246-*`; the EC2 actions run as the account's service-linked role `AWSServiceRoleForCloudWatchEvents` (already in the account), so no new IAM role is needed.
+  - Cost: status-check metrics are free; two standard alarms are $0.10 a month each.
+- **Consequences:**
+  - The server can reboot by itself after 3 minutes of failed instance checks; the email says so.
+  - AWS's "simplified automatic recovery" (on by default for this instance) does the same for system failures; the alarm makes it visible in code and adds the email.
+  - Recover and reboot never delete anything: the instance keeps its ID, both EBS volumes, its private IP and its metadata; only what is in memory is lost, as in a restart.
+  - Test: `aws cloudwatch set-alarm-state` on the system alarm, in working hours. A forced state change runs the alarm's actions, so it sends the email and asks EC2 to recover the server. AWS does not document whether EC2 then really moves a healthy instance; the alarm history (`describe-alarm-history --history-item-type Action`) records what happened, and the result is written down either way. The instance alarm (reboot) is not forced as well: one action test is enough, and a second outage gives no new proof.
