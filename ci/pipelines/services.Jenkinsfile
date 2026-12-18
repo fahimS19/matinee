@@ -121,6 +121,7 @@ def githubHostKey = 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0
 // Pushing straight to main is allowed for the deploy key (ADR-058); the next
 // poll of the services job then builds nothing, because no service folder
 // changed. No commit when the overlays already have these tags (a re-run).
+// Returns the full id of the main commit that has the tags.
 def commitTags(String envName, List releases, String hostKey) {
   def files = releases.collect { "deploy/apps/${it.name}/overlays/${envName}/kustomization.yaml" }
   def tickets = []
@@ -152,8 +153,10 @@ def commitTags(String envName, List releases, String hostKey) {
         git push -q origin HEAD:refs/heads/main
         echo "${envName}: pushed \$(git rev-parse --short=7 HEAD): ${message}"
       fi
+      git rev-parse HEAD > .ci/${envName}-commit
     """
   }
+  return readFile(".ci/${envName}-commit").trim()
 }
 
 def toBuild = []   // component names, filled in by the first stage
@@ -286,18 +289,22 @@ pipeline {
       when { expression { releases.size() > 0 } }
       steps {
         script {
-          commitTags('dev', releases, githubHostKey)
+          def devCommit = commitTags('dev', releases, githubHostKey)
 
           // Argo CD polls Git every ~3 min. Done when each Application runs the
           // new image and is Synced and Healthy (a Rollout is Healthy only once
-          // all its pods run the new version).
+          // all its pods run the new version). Argo CD lists only images of pods
+          // it has seen, so a CronJob that has not run yet (data-export is
+          // suspended in DEV) lists none; then "Synced to the commit with the
+          // new tag" is the proof.
           timeout(time: 15, unit: 'MINUTES') {
             for (r in releases) {
               def wanted = "trainee-30246-matinee-ecr-${r.name}:${r.tag}"
+              def noPodsYet = "Synced Healthy ${devCommit}".toString()
               waitUntil(initialRecurrencePeriod: 15000, quiet: true) {
                 def state = sh(returnStdout: true, script:
-                  "kubectl -n argocd get application ${r.name} -o jsonpath='{.status.summary.images} {.status.sync.status} {.status.health.status}'").trim()
-                return state.contains(wanted) && state.endsWith(' Synced Healthy')
+                  "kubectl -n argocd get application ${r.name} -o jsonpath='{.status.sync.status} {.status.health.status} {.status.sync.revision} {.status.summary.images}'").trim()
+                return state.startsWith('Synced Healthy ') && (state.contains(wanted) || state == noPodsYet)
               }
               echo "${r.name}: DEV runs ${r.tag}, Synced and Healthy"
             }

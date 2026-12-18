@@ -604,7 +604,7 @@ Done when: The scheduled run works on its own for the first day and the gold tab
 
 #### Task 1 — Export the day's data to S3 and Databricks with a CronJob · #661180
 
-`Task 1 · parent: Epic 3 › Story 4 · 17 Dec → 17 Dec · 3 h`
+`Task 1 · parent: Epic 3 › Story 4 · 18 Dec → 18 Dec · 3 h`
 
 ```text
 Goal: The day's new and changed bookings and shows are kept raw and sent to Databricks every day (ADR-025).
