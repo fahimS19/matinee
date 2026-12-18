@@ -1,0 +1,2 @@
+# Local runs write here (LOCAL_DIR=./out in .env.example).
+out/

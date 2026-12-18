@@ -1,0 +1,66 @@
+# Daily export of the day's bookings and shows (ADR-025, ADR-065): 18:00 Dhaka,
+# Mon-Fri, after the data generator's last run (17:30) and before the PROD
+# server stops (19:00). A past day is exported by hand with EXPORT_DATE
+# (data/export/README.md "Backfill").
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: data-export
+  labels:
+    app.kubernetes.io/name: data-export
+    app.kubernetes.io/component: job
+spec:
+  schedule: "0 18 * * 1-5"
+  timeZone: Asia/Dhaka
+  concurrencyPolicy: Forbid
+  # If the server was down at 18:00, still run when it is back within 30 min.
+  startingDeadlineSeconds: 1800
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      # Safe to repeat: raw files are written only if new (data/export/README.md).
+      backoffLimit: 2
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: data-export
+            app.kubernetes.io/component: job
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: data-export
+              image: data-export
+              envFrom:
+                - configMapRef:
+                    name: data-export-config
+              env:
+                - name: ETL_READER_DB_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: data-export-db
+                      key: ETL_READER_DB_PASSWORD
+              resources:
+                requests: { cpu: 20m, memory: 64Mi }
+                limits: { cpu: 500m, memory: 192Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            # The only writable folder: LOCAL_DIR in DEV, gone when the pod ends.
+            - name: tmp
+              emptyDir:
+                sizeLimit: 64Mi

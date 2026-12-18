@@ -1,0 +1,13 @@
+# Exact versions of every runtime dependency, direct and transitive (ADR-042).
+# Used by the Dockerfile: pip install -c constraints.txt .
+# Regenerate after changing dependencies in pyproject.toml (from the repo root):
+#   docker run --rm -v "${PWD}/data/export:/src:ro" python:3.14.10-slim-trixie sh -c "cp -r /src /tmp/s && rm -rf /tmp/s/.venv && python -m venv /tmp/v && /tmp/v/bin/pip install -q /tmp/s && /tmp/v/bin/pip freeze --exclude data-export"
+boto3==1.45.3
+botocore==1.45.3
+jmespath==1.1.0
+psycopg==3.3.9
+psycopg-binary==3.3.9
+python-dateutil==4.0.0
+s3transfer==0.19.4
+tzdata==2026.6
+urllib3==2.8.1

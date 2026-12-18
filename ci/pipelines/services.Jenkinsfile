@@ -30,6 +30,7 @@ def components = [
   'payment-svc'     : [folder: 'services/payment-svc',      toolchain: 'python'],
   'notification-svc': [folder: 'services/notification-svc', toolchain: 'python'],
   'data-generator'  : [folder: 'tools/data-generator',      toolchain: 'python'],
+  'data-export'     : [folder: 'data/export',               toolchain: 'python'],
 ]
 
 // Toolchains: the same base images as the services' build stages, so the
@@ -102,8 +103,8 @@ def dockerRun(String image, String entrypoint, String workdir, String args, List
 
 // Smoke test per component after it runs in DEV: one request through the DEV
 // gateway and the status code that proves the new pods answer. A protected
-// route without a token must give 401. payment-svc, notification-svc and
-// data-generator have no route; for them "Healthy in Argo CD" is the check.
+// route without a token must give 401. payment-svc, notification-svc,
+// data-generator and data-export have no route; for them "Healthy in Argo CD" is the check.
 def smokeTests = [
   'frontend'   : [path: '/',                     code: '200'],
   'user-svc'   : [path: '/api/users/me',         code: '401'],

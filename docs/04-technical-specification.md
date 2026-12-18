@@ -78,7 +78,7 @@ Two Kubernetes clusters built the same way (one bootstrap script), one CI server
 | CI | Jenkins in Docker on the VM (outside k3s) | none on the server |
 | Images | ECR (pull token refreshed by a Jenkins job) | ECR (instance role + kubelet `ecr-credential-provider` v1.37.1, no pull Secret) |
 | Secrets | Sealed Secrets | SSM Parameter Store + External Secrets Operator |
-| Object storage | MinIO | S3 |
+| Object storage | none (the export writes into its pod, ADR-065) | S3 |
 | Email / alerts | Mailpit | SNS email (e-tickets logged) |
 | Logs | `kubectl logs` | Fluent Bit → CloudWatch Logs (7 days) |
 | URL | `http://matinee.local` (+ `argocd.`, `prometheus.`, `mailpit.matinee.local`) via the Windows hosts file | `https://<public-ip>/`, self-signed certificate; admin UIs only through SSM port forwarding |
@@ -92,7 +92,7 @@ Same bootstrap script, same manifests (Kustomize overlays differ only in image t
 - **k3s** with its bundled Traefik (Gateway API provider on), ServiceLB, local-path storage, metrics-server and NetworkPolicy enforcement.
 - **Jenkins** runs in Docker Compose on the same VM, outside the cluster, configured as code (JCasC, `ci/jenkins/`), jobs from the repo, polling GitHub (GitHub cannot reach the laptop). It pushes with the access key of the CI user `trainee-30246-matinee-user-ci` (ECR push/pull only), read from a file on the VM by JCasC (ADR-015, ADR-049, ADR-051).
 - **Argo CD** (trimmed: no Dex, notifications or ApplicationSet controller) syncs `deploy/argocd/dev` (app of apps).
-- DEV-only helpers: Mailpit (e-tickets and alert mail), MinIO (stand-in for S3), admin HTTPRoutes for Argo CD, Prometheus and Mailpit. Grafana runs on the laptop, not in the VM (ADR-044).
+- DEV-only helpers: Mailpit (e-tickets and alert mail), admin HTTPRoutes for Argo CD, Prometheus and Mailpit. Grafana runs on the laptop, not in the VM (ADR-044).
 
 ## 5. PROD environment on AWS
 
@@ -238,7 +238,7 @@ Secrets: database passwords, MongoDB and RabbitMQ logins, JWT key pair, Databric
 flowchart LR
     gen[data-generator CronJob] -->|public API| app[booking / catalog]
     app --> pg[(PostgreSQL bookings)]
-    exp[data-export CronJob<br/>17:30 Mon–Fri] -->|read-only login| pg
+    exp[data-export CronJob<br/>18:00 Mon–Fri] -->|read-only login| pg
     exp -->|CSV, never edited| raw[(S3 data-raw<br/>date=YYYY-MM-DD)]
     exp -->|Files API| vol[(Databricks volume)]
     exp -->|run job with date| job[Databricks job]
@@ -246,10 +246,10 @@ flowchart LR
     job -->|failure email| mail([Client])
 ```
 
-- Incremental by `updated_at`, one folder per day; the same files are pushed to Databricks (Free Edition cannot read S3) (ADR-025).
+- Incremental by `updated_at`, one folder per day, plus a manifest with row counts and sums; raw files are written only if new (S3 conditional write); the same files are pushed to Databricks (Free Edition cannot read S3) (ADR-025, ADR-065). 18:00, after the data generator's last run.
 - Checks on every run: not empty, no duplicate `booking_id`, required fields, sensible values, totals match the export; any failure fails the job and emails the client.
 - Re-run or backfill any day with the `date` parameter; MERGE keeps it idempotent; silver/gold can be rebuilt from raw.
-- Jobs, tables and dashboard defined as a Databricks Asset Bundle in `data/databricks`; token in SSM `/trainee-30246/matinee/databricks-token`. DEV writes to MinIO only.
+- Jobs, tables and dashboard defined as a Databricks Asset Bundle in `data/databricks`; token in SSM `/trainee-30246/matinee/databricks-token`, read by the export with role-export. In DEV the CronJob is suspended and a manual run keeps the files in its pod (ADR-065).
 
 ## 13. Naming and tags
 

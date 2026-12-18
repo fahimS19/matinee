@@ -1,0 +1,21 @@
+# Settings shared by DEV and PROD. The base writes the files into the pod only
+# (RAW_TARGET=local) and sends nothing to Databricks; the PROD overlay switches
+# to S3 and Databricks. EXPORT_DATE is empty: the run exports the day it runs on.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: data-export-config
+  labels:
+    app.kubernetes.io/name: data-export
+    app.kubernetes.io/component: job
+data:
+  EXPORT_DATE: ""
+  DB_HOST: "postgres.data.svc.cluster.local"
+  DB_PORT: "5432"
+  DB_NAME: "bookings"
+  DB_USER: "etl_reader"
+  CATALOG_URL: "http://catalog-svc:8080"
+  RAW_TARGET: "local"
+  LOCAL_DIR: "/tmp/export"
+  DATABRICKS_ENABLED: "false"
+  LOG_LEVEL: "info"

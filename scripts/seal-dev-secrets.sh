@@ -82,6 +82,7 @@ mkdir -p "$OUT"
   seal matinee catalog-svc-db CATALOG_SVC_DB_PASSWORD
   seal matinee booking-svc-db BOOKING_SVC_DB_PASSWORD
   seal matinee payment-svc-db PAYMENT_SVC_DB_PASSWORD
+  seal matinee data-export-db ETL_READER_DB_PASSWORD
   seal matinee redis-password REDIS_PASSWORD
   seal matinee rabbitmq-password RABBITMQ_PASSWORD
   seal_files matinee jwt-private-key keys/jwt-private.pem
