@@ -1,0 +1,369 @@
+{
+  "datasets": [
+    {
+      "name": "kpis",
+      "displayName": "Daily KPIs",
+      "queryLines": [
+        "SELECT * FROM workspace.matinee.gold_daily_kpis"
+      ]
+    },
+    {
+      "name": "movie_sales",
+      "displayName": "Daily movie sales",
+      "queryLines": [
+        "SELECT * FROM workspace.matinee.gold_daily_movie_sales"
+      ]
+    },
+    {
+      "name": "occupancy",
+      "displayName": "Daily show occupancy",
+      "queryLines": [
+        "SELECT * FROM workspace.matinee.gold_daily_show_occupancy"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "daily",
+      "displayName": "Daily bookings",
+      "layout": [
+        {
+          "widget": {
+            "name": "total-revenue",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpis",
+                  "fields": [
+                    {
+                      "name": "sum(revenue)",
+                      "expression": "SUM(`revenue`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(revenue)",
+                  "displayName": "Revenue (all days)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Revenue (all days)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "total-tickets",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpis",
+                  "fields": [
+                    {
+                      "name": "sum(tickets_sold)",
+                      "expression": "SUM(`tickets_sold`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(tickets_sold)",
+                  "displayName": "Tickets sold (all days)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Tickets sold (all days)"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 0,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "total-bookings",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpis",
+                  "fields": [
+                    {
+                      "name": "sum(bookings)",
+                      "expression": "SUM(`bookings`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(bookings)",
+                  "displayName": "Bookings (all days)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Bookings (all days)"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 0,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "revenue-per-day",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpis",
+                  "fields": [
+                    {
+                      "name": "day",
+                      "expression": "`day`"
+                    },
+                    {
+                      "name": "sum(revenue)",
+                      "expression": "SUM(`revenue`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "day",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "day"
+                },
+                "y": {
+                  "fieldName": "sum(revenue)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Revenue"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Revenue per day"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 3,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "tickets-per-day",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpis",
+                  "fields": [
+                    {
+                      "name": "day",
+                      "expression": "`day`"
+                    },
+                    {
+                      "name": "sum(tickets_sold)",
+                      "expression": "SUM(`tickets_sold`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "day",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "day"
+                },
+                "y": {
+                  "fieldName": "sum(tickets_sold)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Tickets"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Tickets sold per day"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 3,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "revenue-per-movie",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "movie_sales",
+                  "fields": [
+                    {
+                      "name": "movie_title",
+                      "expression": "`movie_title`"
+                    },
+                    {
+                      "name": "sum(revenue)",
+                      "expression": "SUM(`revenue`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "movie_title",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "movie_title"
+                },
+                "y": {
+                  "fieldName": "sum(revenue)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Revenue"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Revenue per movie"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 9,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "occupancy-per-day",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "occupancy",
+                  "fields": [
+                    {
+                      "name": "show_date",
+                      "expression": "`show_date`"
+                    },
+                    {
+                      "name": "avg(occupancy_pct)",
+                      "expression": "AVG(`occupancy_pct`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "show_date",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "show_date"
+                },
+                "y": {
+                  "fieldName": "avg(occupancy_pct)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Occupancy %"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Average show occupancy per day (%)"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 9,
+            "width": 3,
+            "height": 6
+          }
+        }
+      ]
+    }
+  ]
+}

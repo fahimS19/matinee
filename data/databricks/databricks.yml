@@ -1,0 +1,29 @@
+# Databricks Asset Bundle for the Matinee daily report (ADR-025, #661181).
+# Deploy from this folder: databricks bundle deploy -p <profile>
+# (data/databricks/README.md). Everything the report needs is defined here:
+# schema + landing volume, the daily job, the dashboard.
+bundle:
+  name: matinee
+
+include:
+  - resources/*.yml
+
+variables:
+  catalog:
+    description: Unity Catalog catalog (Free Edition has one, "workspace")
+    default: workspace
+  schema:
+    description: Schema for the landing volume and all tables
+    default: matinee
+  alert_email:
+    description: Where the job's failure email goes. Not in Git; pass BUNDLE_VAR_alert_email at deploy.
+  warehouse_id:
+    description: SQL warehouse the dashboard runs its queries on
+    lookup:
+      warehouse: Serverless Starter Warehouse
+
+targets:
+  prod:
+    default: true
+    workspace:
+      host: https://dbc-2c9a16a8-794f.cloud.databricks.com
