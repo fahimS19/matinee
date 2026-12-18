@@ -608,7 +608,7 @@ Done when: The scheduled run works on its own for the first day and the gold tab
 
 ```text
 Goal: The day's new and changed bookings and shows are kept raw and sent to Databricks every day (ADR-025).
-Approach: data/export Python job as a CronJob at 17:30 Asia/Dhaka, Mon–Fri, with a date parameter: bookings by updated_at via the read-only etl_reader login, shows with capacity from catalog-svc, CSV to s3://trainee-30246-matinee-s3-data-raw/<entity>/date=YYYY-MM-DD/ (never edited), same files to the volume, then run the Databricks job with the date. Uses role-export; token from SSM. DEV writes to MinIO only.
+Approach: data/export Python job as a CronJob at 18:00 Asia/Dhaka (after the generator's 17:30 run, ADR-065), Mon–Fri, with a date parameter: bookings by updated_at via the read-only etl_reader login, shows with capacity from catalog-svc, CSV to s3://trainee-30246-matinee-s3-data-raw/<entity>/date=YYYY-MM-DD/ (never edited), same files to the volume, then run the Databricks job with the date. Uses role-export; token from SSM. In DEV the CronJob is suspended and keeps files in its pod (no MinIO, ADR-065).
 Done when: A run creates the day's files in S3 and in the volume and starts the Databricks job.
 ```
 

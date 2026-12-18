@@ -1,0 +1,25 @@
+# ADR-065 Data export: no MinIO in DEV, runs at 18:00, raw files written only if new — Proposed
+
+- **Problem:**
+  - #661180: ADR-025 says "DEV writes to MinIO only", but MinIO was never deployed in DEV, its makers stopped publishing community images in 2025, and the DEV VM is short of memory and disk (root disk 78 %, ADR-046). The data flow only matters in PROD: the report is about PROD bookings.
+  - The pipeline (ADR-057, ADR-058) runs every image in DEV before PROD, so DEV needs the CronJob in some form.
+  - ADR-025 starts the export at 17:30. The data generator's last run is also at 17:30 (`*/30 9-17`), so those bookings would be made after their day was exported and never be sent.
+  - "Raw is never edited" must hold even when the job is re-run, and the role-export policy allows `s3:PutObject` and `s3:ListBucket` only (no read).
+- **Options:**
+  - DEV: (a) deploy MinIO; (b) the same CronJob, suspended, writing only into the pod; (c) no data-export in DEV (the pipeline could not check the image there).
+  - Time: (d) keep 17:30; (e) 18:00, after the generator and before the 19:00 stop; (f) stop the generator earlier.
+  - Raw: (g) overwrite on re-run; (h) list first, skip existing; (i) conditional write `IfNoneMatch: *`.
+- **Decision:** (b), (e), (i).
+  - DEV overlay: `suspend: true`, `RAW_TARGET=local` (files in an `emptyDir`, gone with the pod), `DATABRICKS_ENABLED=false`. It runs only when started by hand. No MinIO anywhere.
+  - CronJob `0 18 * * 1-5` Asia/Dhaka, `startingDeadlineSeconds: 1800`.
+  - Every raw file is written with `IfNoneMatch: *`: S3 refuses to replace an existing key (412), the job logs "kept as is" and goes on. A manifest (`manifest/date=D/manifest.json`: row counts and sums) is written last; Databricks checks the loaded rows against it.
+  - The job finds the Databricks job by name (`matinee-daily`, from the bundle) instead of a job id in Git.
+- **Why:**
+  - (b) adds no memory or disk to DEV and no unmaintained image, and still lets the pipeline check in DEV that the manifests apply and Argo CD is Healthy with the new image before PROD. A manual DEV run exercises the export code end to end except the upload.
+  - (e) includes the generator's last run; the server is still up until 19:00, so a failed run can be repeated the same evening.
+  - (i) is enforced by S3 itself, also against two runs at once, and needs no read permission.
+- **Consequences:**
+  - ARCHITECTURE.md §3 (object storage), §8 and the Technical Specification no longer mention MinIO for DEV. ADR-025 stays Accepted for everything else.
+  - The S3 upload and the Databricks calls are tested only in PROD (first run by hand, #661180).
+  - A re-run of a day keeps the first raw files but sends the re-run's files to Databricks. They differ only if a booking of that day changed after the first export; S3 and the volume then differ, each consistent with its own manifest (documented in data/export/README.md).
+  - The DEV Secret `data-export-db` is added to `scripts/seal-dev-secrets.sh`; the sealed file must be regenerated once.

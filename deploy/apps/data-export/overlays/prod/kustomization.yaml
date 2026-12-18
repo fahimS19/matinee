@@ -1,0 +1,44 @@
+# data-export in PROD: raw files to S3 data-raw as role-export (ADR-031), then
+# the Databricks volume and job. The Databricks token is read from SSM by the
+# job itself with role-export; only the etl_reader password is a Secret.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: matinee
+resources:
+  - ../../base
+images:
+  - name: data-export
+    newName: 072262450408.dkr.ecr.us-east-1.amazonaws.com/trainee-30246-matinee-ecr-data-export
+    newTag: "0000000"
+patches:
+  - target:
+      kind: ConfigMap
+      name: data-export-config
+    patch: |-
+      - op: replace
+        path: /data/RAW_TARGET
+        value: "s3"
+      - op: replace
+        path: /data/DATABRICKS_ENABLED
+        value: "true"
+      - op: add
+        path: /data/S3_BUCKET
+        value: trainee-30246-matinee-s3-data-raw
+      - op: add
+        path: /data/EXPORT_ROLE_ARN
+        value: arn:aws:iam::072262450408:role/trainee-30246-matinee-role-export
+      - op: add
+        path: /data/AWS_REGION
+        value: us-east-1
+      - op: add
+        path: /data/DATABRICKS_HOST
+        value: https://dbc-2c9a16a8-794f.cloud.databricks.com
+      - op: add
+        path: /data/DATABRICKS_TOKEN_PARAMETER
+        value: /trainee-30246/matinee/databricks-token
+      - op: add
+        path: /data/DATABRICKS_VOLUME
+        value: /Volumes/workspace/matinee/landing
+      - op: add
+        path: /data/DATABRICKS_JOB_NAME
+        value: matinee-daily
