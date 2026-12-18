@@ -590,6 +590,8 @@ Done when: The alarm and the schedules exist with the right names and tags, the 
 
 Note 11 Dec: the schedule part was brought forward to 11 Dec after the Checkpoint 2 review (ADR-056, `infra/terraform/prod/scheduler.tf`) and tested (stopped and started by the schedule, app healthy by itself); the watchdog alarm and the checkpoint 3 page stay on 18 Dec.
 
+Note 18 Dec: the watchdog is two alarms, not one (ADR-064): AWS accepts the recover action only on `StatusCheckFailed_System` (AWS's hardware), so a second alarm on `StatusCheckFailed_Instance` (our OS: hang, out of memory) reboots the server. Both email the alerts topic when they fire and when they clear. Code: `infra/terraform/prod/watchdog.tf`.
+
 ### Story 4 — The daily data flow runs by itself · #661179
 
 `Story 4 · parent: Epic 3 · 17 Dec → 18 Dec`

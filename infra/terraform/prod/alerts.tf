@@ -1,8 +1,8 @@
 # SNS topic for the alerts (#661176, ADR-022, ADR-062).
 #
 # Alertmanager in PROD publishes to it as role-ec2 (iam.tf already allows
-# sns:Publish on this ARN); the CloudWatch watchdog (#661178) will publish to
-# it too. Each subscriber gets the message by email.
+# sns:Publish on this ARN); the CloudWatch watchdog alarms (watchdog.tf,
+# #661178) publish to it too. Each subscriber gets the message by email.
 #
 # Not encrypted with KMS on purpose: the AWS-managed SNS key does not let
 # CloudWatch alarms publish, and a customer key costs $1 a month.

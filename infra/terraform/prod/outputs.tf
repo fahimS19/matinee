@@ -41,3 +41,8 @@ output "alerts_topic_arn" {
   description = "ARN of trainee-30246-matinee-sns-alerts (Alertmanager's SNS receiver, deploy/platform/monitoring/prometheus-values-prod.yaml)."
   value       = aws_sns_topic.alerts.arn
 }
+
+output "watchdog_alarm_names" {
+  description = "Names of the CloudWatch watchdog alarms (watchdog.tf, ADR-064)."
+  value       = [aws_cloudwatch_metric_alarm.system_check.alarm_name, aws_cloudwatch_metric_alarm.instance_check.alarm_name]
+}

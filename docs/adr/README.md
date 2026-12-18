@@ -67,3 +67,4 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 061 | [Canary: HTTPRoute weights by the Gateway API plugin, Prometheus checks per step](0061-canary-traffic-by-gateway-api-plugin-and-prometheus-analysis.md) | Proposed (implements ADR-017) |
 | 062 | [Alerts: rules in the chart's rule file, SNS receiver with the instance role, Mailpit in DEV](0062-alert-rules-as-chart-files-sns-receiver-by-instance-role.md) | Proposed (implements ADR-022) |
 | 063 | [SLOs: Sloth-generated rules in a values file, 7-day windows, 7-day retention](0063-slo-rules-generated-by-sloth-into-a-values-file.md) | Proposed (implements ADR-060 for SLOs) |
+| 064 | [Watchdog: two CloudWatch status-check alarms, recover and reboot, email by SNS](0064-cloudwatch-watchdog-recover-and-reboot-alarms.md) | Proposed (implements ADR-022 for the server) |
