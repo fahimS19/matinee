@@ -572,7 +572,7 @@ Note 17 Dec: written as planned (ADR-062). The email address is a Terraform vari
 
 ```text
 Goal: The client and I agree on a service level and can see whether it is met.
-Approach: SLO 1: 99.5 % of booking API requests non-5xx; SLO 2: 95 % under 500 ms; operating hours, 7-day window. Rules generated with Sloth and committed as PrometheusRule; an SLO dashboard in Grafana.
+Approach: SLO 1: 99.5 % of booking API requests non-5xx; SLO 2: 95 % under 500 ms; operating hours, 7-day window. Rules generated with Sloth and committed as a plain rule file of the Prometheus chart (no operator, ADR-060); an SLO dashboard in Grafana.
 Done when: The SLO dashboard shows current values and error budget, and the burn-rate alerts are loaded.
 ```
 

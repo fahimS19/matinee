@@ -10,6 +10,7 @@ Grafana on the engineer's laptop (ADR-044, #661173). It only shows data: Prometh
 | `dashboards/platform-overview.json` | targets up, node CPU and memory, pod restarts, RED per service, ready replicas, memory per namespace (home dashboard) |
 | `dashboards/service-red.json` | one service: rate and errors by route, p50/p95/p99, requests per pod (stable / canary), container CPU and memory, restarts |
 | `dashboards/rabbitmq.json` | messages ready and unacked per queue, dead-letter queues, consumers |
+| `dashboards/slo.json` | booking API SLOs (#661177, ADR-063): value over the last 7 days against the objective, error budget left, burn rate now, budget over time, burn-rate alerts firing, the requests measured |
 
 Every dashboard has an *Environment* drop-down (DEV / PROD).
 

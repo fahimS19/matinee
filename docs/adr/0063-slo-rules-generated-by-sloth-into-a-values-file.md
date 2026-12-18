@@ -1,0 +1,30 @@
+# ADR-063 SLOs: Sloth-generated rules in a values file, 7-day windows, 7-day retention
+
+- **Problem:**
+  - #661177: the two booking API SLOs (ARCHITECTURE §6: 99.5 % non-5xx, 95 % under 500 ms, 7-day window, operating hours) need recording rules, burn-rate alerts and a dashboard.
+  - The plan said "rules generated with Sloth, committed as PrometheusRule". ADR-060 gives no Prometheus Operator, so there is no `PrometheusRule` object to commit.
+  - Sloth only ships 28-day and 30-day alert windows. Prometheus kept 3 days, shorter than the window.
+  - PROD has hours with no booking requests (nights, weekends, quiet days). 0 errors / 0 requests is NaN, and one NaN sample makes a 7-day `sum_over_time` NaN.
+- **Options:**
+  - Where the rules go: (a) paste Sloth's output into the shared `prometheus-values.yaml`; (b) a separate, fully generated values file added to both monitoring Applications; (c) write the rules by hand.
+  - Window: (d) Sloth's default 30 days; (e) 7 days with Sloth's own example window file.
+  - Retention: (f) keep 3 days; (g) 7 days with a size cap.
+- **Decision:** (b), (e), (g).
+  - Spec `deploy/platform/monitoring/slo/booking-svc.yaml` (Sloth `prometheus/v1`), windows `slo/windows/7d.yaml` (copied from Sloth v0.16.0 `examples/windows/7d.yaml`).
+  - `slo/generate.sh` runs the pinned image `ghcr.io/slok/sloth:v0.16.0` in Docker (WSL) and writes `prometheus-values-slo.yaml`: Sloth's rules under `serverFiles."recording_rules.yml"`, a rule file the chart already lists. It is the third values file of both monitoring Applications. Never edited by hand.
+  - SLI queries: errors `… or vector(0)`, total `… > 0`, so a window without requests records no sample instead of NaN. Requests counted: `job="matinee-services", service="booking-svc", route=~"/api/booking/.*"`. Latency: `_count − _bucket{le="0.5"}` (0.5 s is one of Go's default buckets).
+  - Alerts: `BookingApiErrorBudgetBurn` and `BookingApiLatencyBudgetBurn`, each a page rule (`severity: critical`: burn 13.44 over 1 h and 5 min, or 3.5 over 6 h and 30 min) and a ticket rule (`severity: warning`: 1.4 over 1 d and 2 h, or 0.98 over 3 d and 6 h). They use the existing Alertmanager route (ADR-062).
+  - `server.retention: 7d`, `server.retentionSize: 1GB` in the shared values.
+  - Grafana dashboard `deploy/grafana/dashboards/slo.json` reads Sloth's `slo:*` series.
+- **Why:**
+  - (b): the generated rules (34) stay apart from the hand-written ones, and regenerating replaces one file, so there are no copy mistakes. (c) loses the reason to use Sloth: the burn-rate maths comes from a known tool.
+  - (e) is the window that was agreed; the numbers come from Sloth's maintainers, not from us.
+  - (g): with 3 days kept, `slo:sli_error:ratio_rate1w` and the 3-day ticket window would quietly cover less than they say. local-path does not enforce the 2Gi volume size, so the size cap is what protects the disk (DEV was at 78 %).
+  - "Operating hours" needs no rule: outside 09:00–19:00 Mon–Fri PROD is stopped (ADR-056), so there are no samples to count.
+- **Consequences:**
+  - Changing an SLO means editing the spec, running `slo/generate.sh` in WSL and committing both files.
+  - The 7-day value is the average of the 5-minute error ratios over the samples that exist (Sloth's method), not a request-weighted total.
+  - Prometheus' disk use grows towards 1 GB per cluster; the oldest data is deleted first.
+  - No traffic, no SLO value: on a cluster without requests the panels stay empty. The data generator or a demo booking gives values.
+  - The change of the server's arguments restarts the Prometheus pod once (strategy Recreate): a minute without scrapes.
+  - Proof: see #661177 in BUILD_PLAN.md.

@@ -1,0 +1,65 @@
+# SLOs of the booking API (#661177, ADR-063), as agreed in ARCHITECTURE.md §6.
+# Input for Sloth: generate.sh turns it into ../prometheus-values-slo.yaml.
+#
+# Window: 7 days (windows/7d.yaml). "Operating hours" needs no extra rule:
+# PROD only runs 09:00-19:00 Mon-Fri (ADR-056), so Prometheus has no samples,
+# and the SLO no requests, outside those hours.
+#
+# Requests counted: booking-svc's own metrics (http_requests_total and
+# http_request_duration_seconds, labels method/route/status) for every route
+# under /api/booking/. /healthz, /readyz, /metrics and "unmatched" are left out.
+#
+# Two guards in every query, so that hours with no bookings do not break the
+# 7-day numbers (0 errors / 0 requests would be recorded as NaN, and one NaN
+# makes the whole 7-day sum NaN):
+#   - "or vector(0)": no error series at all means 0 errors, not "no data";
+#   - "> 0" on the total: with no requests the ratio is skipped, not NaN.
+version: "prometheus/v1"
+service: "booking-svc"
+labels:
+  owner: "trainee-30246"
+slos:
+  # SLO 1: at most 5 of 1000 booking API requests may fail with a 5xx.
+  # 4xx (seat taken, payment declined, validation) are the user's answer, not a failure.
+  - name: "requests-availability"
+    objective: 99.5
+    description: "99.5 % of booking API requests return a non-5xx status."
+    sli:
+      events:
+        error_query: |
+          sum(rate(http_requests_total{job="matinee-services",service="booking-svc",route=~"/api/booking/.*",status=~"5.."}[{{.window}}])) or vector(0)
+        total_query: |
+          sum(rate(http_requests_total{job="matinee-services",service="booking-svc",route=~"/api/booking/.*"}[{{.window}}])) > 0
+    alerting:
+      name: BookingApiErrorBudgetBurn
+      annotations:
+        summary: "booking API is failing too many requests (5xx), error budget burning fast"
+      page_alert:
+        labels: { severity: critical }
+      ticket_alert:
+        labels: { severity: warning }
+
+  # SLO 2: 95 % of booking API requests answer in under 500 ms.
+  # 0.5 s is one of the histogram's buckets (Go's DefBuckets), so
+  # bucket{le="0.5"} counts exactly the fast requests; slow = all - fast.
+  - name: "requests-latency"
+    objective: 95
+    description: "95 % of booking API requests complete in under 500 ms."
+    sli:
+      events:
+        error_query: |
+          (
+            sum(rate(http_request_duration_seconds_count{job="matinee-services",service="booking-svc",route=~"/api/booking/.*"}[{{.window}}]))
+            -
+            sum(rate(http_request_duration_seconds_bucket{job="matinee-services",service="booking-svc",route=~"/api/booking/.*",le="0.5"}[{{.window}}]))
+          ) or vector(0)
+        total_query: |
+          sum(rate(http_request_duration_seconds_count{job="matinee-services",service="booking-svc",route=~"/api/booking/.*"}[{{.window}}])) > 0
+    alerting:
+      name: BookingApiLatencyBudgetBurn
+      annotations:
+        summary: "booking API is too slow (over 500 ms) too often, latency budget burning fast"
+      page_alert:
+        labels: { severity: critical }
+      ticket_alert:
+        labels: { severity: warning }
