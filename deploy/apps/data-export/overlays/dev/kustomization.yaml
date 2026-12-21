@@ -10,7 +10,7 @@ resources:
 images:
   - name: data-export
     newName: 072262450408.dkr.ecr.us-east-1.amazonaws.com/trainee-30246-matinee-ecr-data-export
-    newTag: "8e84f1d"
+    newTag: "25f6afe"
 patches:
   - target:
       kind: CronJob

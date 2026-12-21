@@ -7,7 +7,7 @@ resources:
 images:
   - name: notification-svc
     newName: 072262450408.dkr.ecr.us-east-1.amazonaws.com/trainee-30246-matinee-ecr-notification-svc
-    newTag: "6926343"
+    newTag: "25f6afe"
 patches:
   # DEV sends the e-ticket to Mailpit; PROD has no SMTP_HOST and logs it (§3).
   - target:

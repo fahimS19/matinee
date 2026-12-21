@@ -7,4 +7,4 @@ resources:
 images:
   - name: catalog-svc
     newName: 072262450408.dkr.ecr.us-east-1.amazonaws.com/trainee-30246-matinee-ecr-catalog-svc
-    newTag: "01a3736"
+    newTag: "25f6afe"
