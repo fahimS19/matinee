@@ -69,7 +69,7 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 063 | [SLOs: Sloth-generated rules in a values file, 7-day windows, 7-day retention](0063-slo-rules-generated-by-sloth-into-a-values-file.md) | Proposed (implements ADR-060 for SLOs) |
 | 064 | [Watchdog: two CloudWatch status-check alarms, recover and reboot, email by SNS](0064-cloudwatch-watchdog-recover-and-reboot-alarms.md) | Proposed (implements ADR-022 for the server) |
 | 065 | [Data export: no MinIO in DEV, runs at 18:00, raw files written only if new](0065-data-export-in-dev-without-minio-export-at-18-00.md) | Proposed (changes the DEV line and the time of ADR-025) |
-| 066 | [Trivy fails the build on fixable HIGH/CRITICAL; every image takes its security updates at build time](0066-trivy-fails-the-build-security-updates-in-every-image.md) | Proposed (changes the Trivy line of ADR-057) |
-| 067 | [A re-run promotes images that are in ECR but not in PROD, no tag by hand](0067-re-run-promotes-images-already-in-ecr.md) | Proposed (changes one consequence of ADR-058) |
-| 068 | [Server-side apply for the app Applications](0068-server-side-apply-for-the-app-applications.md) | Proposed (fixes the revert finding of #661171) |
-| 069 | [The start schedule lists the remaining working days, so holidays are skipped](0069-start-schedule-lists-the-working-days.md) | Proposed (changes the start rule of ADR-056) |
+| 066 | [Trivy fails the build on fixable HIGH/CRITICAL; every image takes its security updates at build time](0066-trivy-fails-the-build-security-updates-in-every-image.md) | Accepted (changes the Trivy line of ADR-057) |
+| 067 | [A re-run promotes images that are in ECR but not in PROD, no tag by hand](0067-re-run-promotes-images-already-in-ecr.md) | Accepted (changes one consequence of ADR-058) |
+| 068 | [Server-side apply for the app Applications](0068-server-side-apply-for-the-app-applications.md) | Accepted (fixes the revert finding of #661171) |
+| 069 | [The start schedule lists the remaining working days, so holidays are skipped](0069-start-schedule-lists-the-working-days.md) | Accepted (changes the start rule of ADR-056) |

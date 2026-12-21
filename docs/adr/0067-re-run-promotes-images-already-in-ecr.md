@@ -1,4 +1,4 @@
-# ADR-067 A re-run promotes images that are in ECR but not in PROD, no tag by hand — Proposed
+# ADR-067 A re-run promotes images that are in ECR but not in PROD, no tag by hand
 
 - **Problem:**
   - ADR-058: promotion only follows a push. If a build stops after an image is pushed, a re-run finds the tag in ECR, builds nothing and promotes nothing; the tag then had to be written into the overlay by hand.
@@ -19,3 +19,4 @@
   - Not wanting a release in PROD is no longer done by declining the approval: it comes back at every build. Revert the service change instead (a new tag, which is then built and promoted).
   - An image pushed before ADR-066 (report-only Trivy) and never promoted would be promoted without the gate. On 21 Dec there was none: every PROD tag either equalled the current tag or was one of the three `25f6afe` images pushed under ADR-066.
   - ADR-058 stays Accepted; this record replaces its consequence "set the tag in the overlay by hand".
+  - Proven 21 Dec: build #44, a re-run with nothing to build, promoted all 8 `25f6afe` images (three pushed by the stopped build #40) through DEV, approval and the PROD commit `09f4d37`, with no tag written by hand. Builds #41 to #43 stopped at the DEV wait because the 12-hour ECR pull token had expired while the VM was off; since #661169 (PR #75) Deploy to DEV first runs `refresh-ecr-pull-secret`.

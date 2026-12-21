@@ -1,4 +1,4 @@
-# ADR-066 Trivy fails the build on fixable HIGH/CRITICAL findings; every image takes its security updates at build time — Proposed
+# ADR-066 Trivy fails the build on fixable HIGH/CRITICAL findings; every image takes its security updates at build time
 
 - **Problem:**
   - ADR-057 ran Trivy as report only (`--exit-code 0`), so an image with known, fixable HIGH or CRITICAL issues could still reach PROD. The Checkpoint 3 review (3.2) asks for a gate.
@@ -31,3 +31,4 @@
   - A new CVE in a base package can stop a build of an unchanged service. The fix is the next day's build (new upgrade layer), a newer base tag, or a `.trivyignore` entry with a reason.
   - Images already in ECR are not scanned again by Jenkins; ECR scan on push still lists them.
   - ADR-057 stays Accepted except its Trivy line (report only), which this record replaces.
+  - Proven 21 Dec: build #39 stopped on data-generator (16 HIGH); after the image fixes all 8 `25f6afe` images passed with 0 fixable HIGH/CRITICAL (builds #40, #41) and run in DEV and PROD.
