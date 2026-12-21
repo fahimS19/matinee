@@ -6,7 +6,8 @@
 //   2. gitleaks over the commits this build brings (once, not per component);
 //   3. per component: lint + unit tests -> Semgrep -> docker build -> Trivy
 //      (fixable HIGH/CRITICAL fail) -> push to ECR;
-//   4. promotion (#661169, ADR-019, ADR-058): commit the new tags to the DEV
+//   4. promotion (#661169, ADR-019, ADR-058): run the job that renews DEV's
+//      ECR pull Secret, commit the new tags to the DEV
 //      overlays, wait until Argo CD runs them in DEV, smoke-test DEV through
 //      the gateway, ask for approval, then commit the same tags to the PROD
 //      overlays. Jenkins changes environments only through Git: it never runs
@@ -333,6 +334,12 @@ pipeline {
       when { expression { releases.size() > 0 } }
       steps {
         script {
+          // DEV pulls from ECR with Secret "ecr-pull", a token that lasts 12 h.
+          // Its job runs every 6 h, but only while the VM is up: after a night
+          // or a weekend off the token has expired and the new pods cannot pull
+          // (ImagePullBackOff, build #41). So renew it right before each deploy.
+          build job: 'refresh-ecr-pull-secret', wait: true
+
           def devCommit = commitTags('dev', releases, githubHostKey)
 
           // Argo CD polls Git every ~3 min. Done when each Application runs the

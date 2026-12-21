@@ -1,6 +1,8 @@
 // Renews the image pull Secret "ecr-pull" in DEV's namespace matinee (#661152).
 // An ECR login token is valid for 12 hours, so this runs every 6 hours (trigger in
-// ci/jenkins/casc.yaml) and at every "vagrant provision" of Jenkins. PROD needs no Secret: its kubelet gets ECR tokens from
+// ci/jenkins/casc.yaml), at every "vagrant provision" of Jenkins and before
+// every "Deploy to DEV" of the services job (the VM is off at night, so the
+// 6-hour token may have expired, build #41). PROD needs no Secret: its kubelet gets ECR tokens from
 // the instance role (ARCHITECTURE.md §3).
 //
 // kubectl uses the kubeconfig of ServiceAccount jenkins-ecr-pull, which may
