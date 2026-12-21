@@ -1,10 +1,10 @@
 # deploy/platform
 
-Cluster-wide pieces that are not one of our services: namespaces, the gateway, Argo Rollouts, Mailpit (DEV) and the data stores of namespace `data` (ADR-013, ADR-047). Secrets controllers, monitoring values and network policies follow in later tasks.
+Cluster-wide pieces that are not one of our services: namespaces, the gateway, Argo Rollouts, Mailpit (DEV) and the data stores of namespace `data` (ADR-013, ADR-047). The NetworkPolicies of `matinee` and `data` live with the namespaces (#661190, ADR-071).
 
 | Folder | What |
 |---|---|
-| `namespaces/` | `base`: namespaces `matinee` (gateway access label, PSS warn restricted) and `data`; `dev`: + default ServiceAccount of `matinee` with `imagePullSecrets: ecr-pull`; `prod`: base only |
+| `namespaces/` | `base`: namespaces `matinee` (gateway access label) and `data`, both with Pod Security `restricted` enforced (`v1.37`), and their NetworkPolicies (`network-policies-matinee.yaml`, `network-policies-data.yaml`: default deny, DNS, one policy per component; ADR-071; proof `scripts/check-network-policies.sh`); `dev`: + default ServiceAccount of `matinee` with `imagePullSecrets: ecr-pull`; `prod`: base only |
 | `gateway/` | `matinee-gateway` in namespace `platform`: `base` listener http; `prod` adds https with `matinee-tls` |
 | `argo-rollouts/` | Argo Rollouts v1.10.2 release manifest, image pinned by digest, requests/limits (memory 96/256 MiB with the plugin); `traffic-router-plugin.yaml` registers the Gateway API plugin v0.18.0 as `file:///plugin-src/gatewayapi`; an init container copies it from the plugin's image (pinned by digest) into an emptyDir, so the controller downloads nothing at start (ADR-061); apply with `--server-side` (CRDs too large for client-side) |
 | `canary-analysis/` | Application `canary-analysis` (both clusters, wave 1, ADR-061): AnalysisTemplates `http-canary` (5xx share ≤ 5 %, p95 ≤ 2.5 s) and `notification-canary` (failed share ≤ 5 %) on the canary pods only, judged from 20 requests in 2 min; Role/RoleBinding `argo-rollouts-gatewayapi` (HTTPRoutes in `matinee` only) |
@@ -29,7 +29,7 @@ Each store has its own `kustomization.yaml` because Kustomize reads files (here:
 | Redis | `redis:8.12.0-alpine3.23` | `redis.data.svc.cluster.local:6379` | none | 32 / 64 MiB |
 | RabbitMQ | `rabbitmq:4.4.1-management-alpine` | `rabbitmq.data.svc.cluster.local:5672` (AMQP), `:15672` (HTTP API, UI) | 1Gi at `/var/lib/rabbitmq` | 128 / 256 MiB |
 
-Every pod runs as the image's own non-root user, with a read-only root filesystem, no capabilities and the RuntimeDefault seccomp profile (Pod Security Standard `restricted`; the namespace warns on violations). Probes are a TCP connect or a tiny CLI (`pg_isready`, `redis-cli`): `mongosh` and `rabbitmq-diagnostics` would start a Node.js or Erlang VM inside the pod's memory limit on every probe.
+Every pod runs as the image's own non-root user, with a read-only root filesystem, no capabilities and the RuntimeDefault seccomp profile (Pod Security Standard `restricted`, enforced on the namespace since #661190). Probes are a TCP connect or a tiny CLI (`pg_isready`, `redis-cli`): `mongosh` and `rabbitmq-diagnostics` would start a Node.js or Erlang VM inside the pod's memory limit on every probe.
 
 The init files run **only on an empty volume** (first start). Changing a password later needs an `ALTER ROLE` / `db.changeUserPassword` by hand, or deleting the PVC (data lost).
 

@@ -160,7 +160,7 @@ IAM user (boundary + 5 tags): `trainee-30246-matinee-user-ci`, used by Jenkins w
 | `platform` | `matinee-gateway`, External Secrets (PROD); the DEV Sealed Secrets controller runs in `kube-system` |
 
 - **Gateway (ADR-034):** Traefik bundled with k3s is the controller; routing is written with the Kubernetes Gateway API. One `Gateway` `matinee-gateway`; one `HTTPRoute` per public service (`/`, `/api/users`, `/api/catalog`, `/api/booking`). PROD adds an HTTPS listener with a self-signed certificate made at bootstrap and redirects HTTP → HTTPS (ADR-027).
-- **Workloads:** requests and limits, liveness and readiness probes, non-root, read-only root FS, capabilities dropped, Pod Security Standard `restricted` for `matinee`. booking-svc and catalog-svc run 2 replicas with a PodDisruptionBudget and an HPA.
+- **Workloads:** requests and limits, liveness and readiness probes, non-root, read-only root FS, capabilities dropped, Pod Security Standard `restricted` enforced on `matinee` and `data` (a pod that breaks it is refused, ADR-071). booking-svc and catalog-svc run 2 replicas with a PodDisruptionBudget and an HPA.
 - **Manifests:** Kustomize `base` + `overlays/{dev,prod}` for own apps; Helm charts with values in the repo for third-party tools (ADR-018).
 - **Data stores** (ADR-013, ADR-047) reuse the init files already in `deploy/platform/` (database logins, Mongo login, RabbitMQ topology import) as ConfigMaps. Each store is one StatefulSet with one headless Service (`<store>.data.svc.cluster.local`), a volume on k3s local-path (PostgreSQL 2 GiB, MongoDB and RabbitMQ 1 GiB; Redis none), memory limits from §14, non-root with a read-only root filesystem, and light probes (`pg_isready`, TCP, `redis-cli`) with a 5-minute startup allowance so a first-start init is never interrupted. The RabbitMQ topology is imported by a Job. Proven in DEV on 8 Dec: Ready from empty in 142 s; data in PostgreSQL, MongoDB and the RabbitMQ queue survives deleting the pods.
 
@@ -226,7 +226,7 @@ Secrets: database passwords, MongoDB and RabbitMQ logins, JWT key pair, Databric
 ## 11. Security
 
 - Only 80/443 public; Kubernetes API, Argo CD and Prometheus private (SSM port forwarding).
-- Default-deny NetworkPolicies with explicit allows (e.g. only booking-svc may call payment-svc).
+- NetworkPolicies in `matinee` and `data` (ADR-071): every connection in and out is denied, then each component gets only what it uses. Traefik reaches the four public services; Prometheus reaches `/metrics`; only booking-svc may call payment-svc; each database accepts only its own services (and the backup Job); the backup and data-export Jobs may reach the instance metadata service and HTTPS outside the private ranges (S3, STS, SSM, Databricks). Proven 21 Dec: a test pod without a role reaches none of the services or stores; the same pod labelled as booking-svc reaches exactly booking-svc's dependencies; bookings, e-tickets, scraping, seed, export and backup dumps keep working (`scripts/check-network-policies.sh`).
 - Per-service database logins; JWT private key only in user-svc.
 - Least-privilege IAM roles with the boundary; no SSH; IMDSv2; private, encrypted buckets.
 - Supply chain: pinned images, Trivy (a fixable HIGH/CRITICAL finding fails the build, ADR-066), Semgrep, gitleaks, immutable ECR tags, scan on push.

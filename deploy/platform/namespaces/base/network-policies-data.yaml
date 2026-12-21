@@ -1,0 +1,187 @@
+# NetworkPolicies of namespace "data" (#661190, ADR-071). Same pattern as
+# network-policies-matinee.yaml: deny everything, allow DNS, then one policy per
+# component. Each store accepts only the clients that use it, on its one port;
+# the stores themselves open no connection.
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: data
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: data
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+          podSelector:
+            matchLabels: { k8s-app: kube-dns }
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+---
+# PostgreSQL: the three services with a database, data-export (etl_reader) and backup.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres
+  namespace: data
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: postgres }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: matinee }
+          podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [user-svc, booking-svc, payment-svc, data-export]
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: backup }
+      ports:
+        - { protocol: TCP, port: 5432 }
+---
+# MongoDB: catalog-svc, the catalog seed and backup.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mongo
+  namespace: data
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: mongo }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: matinee }
+          podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [catalog-svc, catalog-seed]
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: backup }
+      ports:
+        - { protocol: TCP, port: 27017 }
+---
+# Redis: seat holds of booking-svc only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: redis
+  namespace: data
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: redis }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: matinee }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: booking-svc }
+      ports:
+        - { protocol: TCP, port: 6379 }
+---
+# RabbitMQ: AMQP from the publisher and the consumer; the management API from
+# the definitions import Job; the metrics port (15692) from Prometheus.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rabbitmq
+  namespace: data
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: rabbitmq }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: matinee }
+          podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [booking-svc, notification-svc]
+      ports:
+        - { protocol: TCP, port: 5672 }
+    - from:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: rabbitmq-import-definitions }
+      ports:
+        - { protocol: TCP, port: 15672 }
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: monitoring }
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+              app.kubernetes.io/component: server
+      ports:
+        - { protocol: TCP, port: 15692 }
+---
+# The definitions import Job: the management API of RabbitMQ only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rabbitmq-import-definitions
+  namespace: data
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: rabbitmq-import-definitions }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: rabbitmq }
+      ports:
+        - { protocol: TCP, port: 15672 }
+---
+# backup (PROD CronJob, ADR-070): dumps PostgreSQL and MongoDB, then uploads to
+# S3 with the instance role: IMDS for the credentials, HTTPS to S3 (public
+# addresses, reached through the VPC's S3 gateway endpoint). Private ranges
+# stay excluded from the HTTPS rule, as for data-export.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backup
+  namespace: data
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: backup }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: postgres }
+      ports:
+        - { protocol: TCP, port: 5432 }
+    - to:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: mongo }
+      ports:
+        - { protocol: TCP, port: 27017 }
+    - to:
+        - ipBlock: { cidr: 169.254.169.254/32 }
+      ports:
+        - { protocol: TCP, port: 80 }
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+      ports:
+        - { protocol: TCP, port: 443 }
