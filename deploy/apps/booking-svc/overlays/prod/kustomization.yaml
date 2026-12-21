@@ -18,3 +18,18 @@ patches:
       - op: replace
         path: /spec/replicas
         value: 2
+  # DELIBERATELY BROKEN RELEASE, second rollback test (#661171, Checkpoint 3
+  # correction 3.3); reverted right after. A wrong catalog address: /readyz
+  # (DB + Redis) stays green, but the seat map answers 503. Set in the pod
+  # template (env wins over envFrom), so it starts a canary. The revert removes
+  # this field: with ServerSideApply (ADR-068) Argo CD must remove it from the
+  # live Rollout by itself.
+  - target:
+      kind: Rollout
+      name: booking-svc
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: CATALOG_URL
+          value: "http://catalog-svc-broken:8080"
