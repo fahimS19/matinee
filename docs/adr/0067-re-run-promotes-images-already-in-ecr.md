@@ -1,0 +1,21 @@
+# ADR-067 A re-run promotes images that are in ECR but not in PROD, no tag by hand — Proposed
+
+- **Problem:**
+  - ADR-058: promotion only follows a push. If a build stops after an image is pushed, a re-run finds the tag in ECR, builds nothing and promotes nothing; the tag then had to be written into the overlay by hand.
+  - That happened twice: on 17 Dec build #17 stopped at the DEV wait (DEV controller down), and the PROD tag for the canary test was committed by hand (PR #56); the Checkpoint 3 review (3.3) lists it as a manual step. On 18 Dec build #40 was stopped after frontend, user-svc and catalog-svc `25f6afe` were pushed; a plain re-run would have built the other five and left those three out of DEV and PROD.
+- **Options:**
+  - (a) Keep the manual commit (ADR-058).
+  - (b) A separate "promote" job with the component and tag as parameters.
+  - (c) The same job also promotes every component whose tag is in ECR but differs from its PROD overlay.
+- **Decision:** (c).
+  - In "Find changed components", a component whose tag is already in ECR and whose PROD overlay has another `newTag` is added to the promotion list without a build. It goes through the same DEV commit (a no-op if DEV already has it), DEV wait, smoke test, approval and PROD commit as a built one.
+  - The log line "Already in ECR but not in PROD, promoted without a build: …" lists them.
+- **Why:**
+  - An image is pushed only after all its checks passed (gitleaks, lint, unit tests, Semgrep, Trivy, ADR-066), and ECR tags are immutable (ADR-019), so the image in ECR is the one that passed. Promoting it again needs no new check.
+  - (c) needs no input from the engineer: "Build Now" finishes what a stopped build left. (b) is a second job with free-text parameters, where a wrong tag could be typed.
+  - The PROD overlay is the record of what PROD should run, so "ECR tag ≠ PROD tag" is exactly "not promoted yet".
+- **Consequences:**
+  - A build that stops at the DEV wait or the approval is tried again by the next build. Jenkins' own DEV commit starts that next build, so a stopped promotion is offered once more right away; after that only on the next commit to `main` or "Build Now".
+  - Not wanting a release in PROD is no longer done by declining the approval: it comes back at every build. Revert the service change instead (a new tag, which is then built and promoted).
+  - An image pushed before ADR-066 (report-only Trivy) and never promoted would be promoted without the gate. On 21 Dec there was none: every PROD tag either equalled the current tag or was one of the three `25f6afe` images pushed under ADR-066.
+  - ADR-058 stays Accepted; this record replaces its consequence "set the tag in the overlay by hand".

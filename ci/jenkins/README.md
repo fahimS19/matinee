@@ -19,14 +19,14 @@ One pipeline job runs `ci/pipelines/services.Jenkinsfile` for every new commit o
 
 | Step | Runs | Fails the build when |
 |---|---|---|
-| Find changed components | components whose tag (last commit of the folder) is not in ECR | — |
+| Find changed components | components whose tag (last commit of the folder) is not in ECR are built; components whose tag is in ECR but not in the PROD overlay are promoted again without a build (ADR-067) | — |
 | gitleaks v8.30.1 | once, over the commits since the last successful build (all history the first time); settings in `/.gitleaks.toml` | any secret is found |
 | Lint + unit tests | per component, in its Dockerfile's base image: Go `gofmt -l`, `go vet`, `go test`; Node `npm ci`, `npm run lint`, `npm test`; Python `ruff check`, `ruff format --check`, `pytest` | a linter or test fails |
 | Semgrep 1.189.0 | per component, rule set `p/default` | a rule marked ERROR matches |
 | docker build | per component, image `matinee-ci/<name>:<tag>` on the VM | the build fails |
 | Trivy 0.77.0 | per component, on the saved image | a HIGH or CRITICAL finding that has a fixed version (`--ignore-unfixed --exit-code 1`); the table is printed and kept as a build artifact `trivy-<name>-<tag>.txt`; accepted exceptions go in `.trivyignore` with a reason (ADR-066) |
 | Push to ECR | per component, after all its checks | the push fails |
-| Deploy to DEV (ADR-058) | once for the pushed components: commit `refs #<ticket> deploy dev …` to `main` (deploy key), wait for the Argo CD Applications to show the new image Synced + Healthy, smoke tests through the DEV gateway | push rejected, not healthy within 15 min, or a smoke test gets the wrong status code |
+| Deploy to DEV (ADR-058) | once for the pushed and the not-yet-promoted components: commit `refs #<ticket> deploy dev …` to `main` (deploy key), wait for the Argo CD Applications to show the new image Synced + Healthy, smoke tests through the DEV gateway | push rejected, not healthy within 15 min, or a smoke test gets the wrong status code |
 | Approve PROD | `input` "Deploy … to PROD?" | no answer within 30 min, or Abort (build aborted, PROD unchanged) |
 | Deploy to PROD | commit the same tags to the prod overlays; Argo CD in PROD syncs by itself | push rejected |
 

@@ -16,6 +16,10 @@
 // 7-character id of the last commit that changed the folder; ECR tags are
 // immutable (ADR-019). So a merged pull request builds only the services it
 // changed, and a docs-only or deploy-only commit builds nothing.
+// Which components are promoted: the ones built now, plus those whose tag is
+// already in ECR but not yet in the PROD overlay (an earlier build stopped
+// before PROD). A re-run ("Build Now") therefore finishes the promotion with
+// the same gates, and nobody writes a tag by hand (ADR-067).
 //
 // Every tool runs in its own pinned container on the VM's Docker. Such a
 // container sees only this build's workspace and a cache folder (two folders of
@@ -159,8 +163,18 @@ def commitTags(String envName, List releases, String hostKey) {
   return readFile(".ci/${envName}-commit").trim()
 }
 
+// Ticket of the last commit that changed the folder ("refs #<id> ...");
+// fallback #661169 (promotion).
+def ticketOf(String folder) {
+  def ticket = sh(returnStdout: true,
+                  script: "git log -1 --format=%s -- ${folder} | sed -n 's/^refs #\\([0-9]*\\).*/\\1/p'").trim()
+  return ticket ?: '661169'
+}
+
 def toBuild = []   // component names, filled in by the first stage
-def releases = []  // [name, tag, ticket] of the pushed components, for promotion
+// [name, tag, ticket] for promotion: images already in ECR that PROD does not
+// run yet (first stage), then the components pushed by this build.
+def releases = []
 
 pipeline {
   agent any
@@ -201,9 +215,24 @@ pipeline {
             }
             if (needed) {
               toBuild << name
+            } else {
+              // Already in ECR, so it passed every check when it was pushed (the
+              // push is the last step). If PROD still runs another tag, this
+              // image has not finished its promotion (a build stopped at the
+              // DEV wait, the approval or a later component): promote it again
+              // without building (#661169, ADR-067). grep|tr|cut turns
+              // '  newTag: "abc1234"' into 'abc1234'.
+              def prodTag = sh(returnStdout: true,
+                               script: "grep -m1 'newTag:' deploy/apps/${name}/overlays/prod/kustomization.yaml | tr -d ' \"' | cut -d: -f2").trim()
+              if (prodTag != tag) {
+                releases << [name: name, tag: tag, ticket: ticketOf(folder)]
+              }
             }
           }
           echo(toBuild ? "Components to check: ${toBuild.join(', ')}" : 'No component changed: nothing to build')
+          if (releases) {
+            echo "Already in ECR but not in PROD, promoted without a build: ${releases.collect { "${it.name} ${it.tag}" }.join(', ')}"
+          }
         }
       }
     }
@@ -290,10 +319,7 @@ pipeline {
                     docker image rm "\$registry/trainee-30246-matinee-ecr-${name}:${c.tag}"
                   """
                 }
-                // Ticket of the commit that changed the folder ("refs #<id> ...").
-                def ticket = sh(returnStdout: true,
-                                script: "git log -1 --format=%s -- ${c.folder} | sed -n 's/^refs #\\([0-9]*\\).*/\\1/p'").trim()
-                releases << [name: name, tag: c.tag, ticket: ticket ?: '661169']
+                releases << [name: name, tag: c.tag, ticket: ticketOf(c.folder)]
               } finally {
                 sh "rm -f .ci/image.tar; docker image rm ${image} > /dev/null 2>&1 || true"
               }
