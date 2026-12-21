@@ -82,7 +82,7 @@ Two Kubernetes clusters built the same way (one bootstrap script), one CI server
 | Email / alerts | Mailpit | SNS email (e-tickets logged) |
 | Logs | `kubectl logs` | Fluent Bit → CloudWatch Logs (7 days) |
 | URL | `http://matinee.local` (+ `argocd.`, `prometheus.`, `mailpit.matinee.local`) via the Windows hosts file | `https://<public-ip>/`, self-signed certificate; admin UIs only through SSM port forwarding |
-| Running | When the laptop is on | 09:00–19:00 Asia/Dhaka, Mon–Fri (scheduled start/stop) |
+| Running | When the laptop is on | 09:00–19:00 Asia/Dhaka on working days, no start on holidays (scheduled start/stop, ADR-069) |
 
 Same bootstrap script, same manifests (Kustomize overlays differ only in image tags, replicas, URLs and secret source), same image tags: what passed DEV is what runs in PROD (ADR-012, 019).
 
@@ -133,7 +133,7 @@ flowchart TB
 | Server | `t3a.medium`, Ubuntu 24.04 (pinned AMI), IMDSv2 required (hop limit 2), CPU credits `unlimited` (ADR-054; `standard` stalled the first boot at the 20 % baseline; extra CPU billed at $0.05/vCPU-h and watched daily), 2 GiB swap; first boot by user-data running the same `install-k3s.sh` as DEV, then `install-argocd.sh` with the deploy key from SSM, so the server comes up with the app from Git and no login (ADR-050, ADR-053) |
 | Storage | gp3, 30 GB total: root 20 GB + data 10 GB at `/mnt/data` for all volumes (ADR-033; the academy policy allows gp3 ≤ 30 GB per volume); both encrypted (`aws/ebs`); the data volume survives a server rebuild (ADR-050) |
 | Public IP | Auto-assigned, changes on each start; read with `aws ec2 describe-instances`; from Phase 3 a boot script sends it by SNS email (not to SSM: the boundary has no `ssm:PutParameter`, ADR-049) |
-| Start / stop | EventBridge Scheduler, start 09:00 and stop 19:00 Mon–Fri, Asia/Dhaka, calling the EC2 API as `role-scheduler` (ADR-056; in place since 11 Dec); k3s starts by itself and the app becomes healthy without manual steps (ADR-024) |
+| Start / stop | EventBridge Scheduler, start 09:00 on the listed working days (no start on 25 Dec, ADR-069) and stop 19:00 Mon–Fri, Asia/Dhaka, calling the EC2 API as `role-scheduler` (ADR-056; in place since 11 Dec); k3s starts by itself and the app becomes healthy without manual steps (ADR-024) |
 | Watchdog | Two CloudWatch alarms on the EC2 status checks: system check failed 2 min → recover to a healthy host; instance check failed 3 min → reboot; both send an SNS email when they fire and when they clear (ADR-064; AWS allows "recover" only on the system check) |
 | Registry | ECR repo per component `trainee-30246-matinee-ecr-<component>`, tag immutability, scan on push (`infra/terraform/prod/ecr.tf`) |
 | Buckets | `-s3-iac-state`, `-s3-backup` (14-day lifecycle), `-s3-data-raw` (never deleted); all private, block public access, SSE-S3 |

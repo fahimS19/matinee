@@ -61,7 +61,7 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 055 | [Skip k3s's own Gateway API CRD chart; install-k3s.sh keeps installing the CRDs](0055-skip-the-k3s-gateway-api-crd-chart.md) | Accepted |
 | 056 | [Scheduled start and stop of the PROD server with EventBridge Scheduler](0056-scheduled-start-stop-with-eventbridge-scheduler.md) | Accepted |
 | 057 | [One Jenkins job on main for all components, every check in a pinned container](0057-one-main-only-jenkins-job-and-checks-in-pinned-containers.md) | Accepted |
-| 058 | [Promotion: Jenkins commits the tags straight to main, waits on Argo CD, one approval](0058-promotion-by-jenkins-commits-to-main.md) | Accepted |
+| 058 | [Promotion: Jenkins commits the tags straight to main, waits on Argo CD, one approval](0058-promotion-by-jenkins-commits-to-main.md) | Accepted (re-run of a stopped promotion: ADR-067) |
 | 059 | [PROD logs: Fluent Bit chart to CloudWatch Logs, groups made by Terraform](0059-fluent-bit-to-cloudwatch-logs-in-prod.md) | Proposed |
 | 060 | [Monitoring: the plain "prometheus" chart in both clusters instead of kube-prometheus-stack](0060-plain-prometheus-chart-in-both-clusters.md) | Proposed (replaces the stack choice of ADR-021) |
 | 061 | [Canary: HTTPRoute weights by the Gateway API plugin, Prometheus checks per step](0061-canary-traffic-by-gateway-api-plugin-and-prometheus-analysis.md) | Proposed (implements ADR-017) |
@@ -70,3 +70,6 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 064 | [Watchdog: two CloudWatch status-check alarms, recover and reboot, email by SNS](0064-cloudwatch-watchdog-recover-and-reboot-alarms.md) | Proposed (implements ADR-022 for the server) |
 | 065 | [Data export: no MinIO in DEV, runs at 18:00, raw files written only if new](0065-data-export-in-dev-without-minio-export-at-18-00.md) | Proposed (changes the DEV line and the time of ADR-025) |
 | 066 | [Trivy fails the build on fixable HIGH/CRITICAL; every image takes its security updates at build time](0066-trivy-fails-the-build-security-updates-in-every-image.md) | Proposed (changes the Trivy line of ADR-057) |
+| 067 | [A re-run promotes images that are in ECR but not in PROD, no tag by hand](0067-re-run-promotes-images-already-in-ecr.md) | Proposed (changes one consequence of ADR-058) |
+| 068 | [Server-side apply for the app Applications](0068-server-side-apply-for-the-app-applications.md) | Proposed (fixes the revert finding of #661171) |
+| 069 | [The start schedule lists the remaining working days, so holidays are skipped](0069-start-schedule-lists-the-working-days.md) | Proposed (changes the start rule of ADR-056) |

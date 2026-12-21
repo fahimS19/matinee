@@ -5,10 +5,16 @@
 # The times are variables so a test run can move them close to "now" with
 # -var="start_cron=..." and go back to the defaults with a plain apply.
 
+# The start lists the remaining working days of the project instead of
+# MON-FRI, so a public holiday is simply not in the list (ADR-069):
+# Mon 21 - Thu 24 Dec, Mon 28 - Tue 29 Dec 2026. Fri 25 Dec (Christmas) is a
+# holiday, and after 29 Dec the server is destroyed. The stop stays MON-FRI:
+# stopping a stopped server changes nothing, and it also stops a server that
+# was started by hand on a day that is not in the list.
 variable "start_cron" {
   description = "When the server starts (Asia/Dhaka)"
   type        = string
-  default     = "cron(0 9 ? * MON-FRI *)"
+  default     = "cron(0 9 21-24,28-29 12 ? 2026)"
 }
 
 variable "stop_cron" {
