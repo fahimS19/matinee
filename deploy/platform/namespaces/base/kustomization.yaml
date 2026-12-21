@@ -1,8 +1,12 @@
 # Namespaces "matinee" (our services, jobs, DEV Mailpit) and "data" (the data
-# stores), ARCHITECTURE.md §3.1. Created first (sync wave -2), so the secrets
-# of both can exist before the workloads that read them.
+# stores), ARCHITECTURE.md §3.1, with Pod Security "restricted" enforced and
+# their NetworkPolicies (#661190, ADR-071). Created first (sync wave -2), so the
+# secrets of both exist before the workloads that read them, and no pod ever
+# runs without its network fence.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - matinee.yaml
   - data.yaml
+  - network-policies-matinee.yaml
+  - network-policies-data.yaml

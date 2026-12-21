@@ -1,0 +1,334 @@
+# NetworkPolicies of namespace "matinee" (#661190, ADR-071). k3s enforces them
+# with its built-in kube-router controller.
+#
+# How to read this file:
+#   - "default-deny" blocks every connection into and out of every pod.
+#   - "allow-dns" lets every pod ask CoreDNS for names.
+#   - Then one policy per component: what it may receive (ingress) and what it
+#     may open (egress). A connection works only if the sender's egress AND the
+#     receiver's ingress both allow it; replies always pass.
+#   - Ports are the pod's own ports (8080), not the Service ports, because the
+#     policy sees the packet after the Service address was translated.
+#   - Kubelet probes come from the node itself, which Kubernetes always allows.
+#
+# Peers in other namespaces:
+#   Traefik     kube-system  app.kubernetes.io/name=traefik  (web 8000, websecure 8443)
+#   Prometheus  monitoring   app.kubernetes.io/name=prometheus + component=server
+#   stores      data         see network-policies-data.yaml
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: matinee
+spec:
+  podSelector: {} # every pod in the namespace
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: matinee
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+          podSelector:
+            matchLabels: { k8s-app: kube-dns }
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+---
+# The four services behind the gateway: Traefik may call them.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-from-gateway
+  namespace: matinee
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [frontend, user-svc, catalog-svc, booking-svc]
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: traefik }
+      ports:
+        - { protocol: TCP, port: 8080 }
+---
+# The five services with /metrics: Prometheus may scrape them.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-from-prometheus
+  namespace: matinee
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [user-svc, catalog-svc, booking-svc, payment-svc, notification-svc]
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: monitoring }
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+              app.kubernetes.io/component: server
+      ports:
+        - { protocol: TCP, port: 8080 }
+---
+# user-svc: its own database only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: user-svc
+  namespace: matinee
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: user-svc }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: data }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: postgres }
+      ports:
+        - { protocol: TCP, port: 5432 }
+---
+# catalog-svc: called by booking-svc and data-export (besides Traefik); uses MongoDB.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: catalog-svc
+  namespace: matinee
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: catalog-svc }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [booking-svc, data-export]
+      ports:
+        - { protocol: TCP, port: 8080 }
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: data }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: mongo }
+      ports:
+        - { protocol: TCP, port: 27017 }
+---
+# booking-svc: calls catalog-svc and payment-svc; uses PostgreSQL, Redis, RabbitMQ.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: booking-svc
+  namespace: matinee
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: booking-svc }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [catalog-svc, payment-svc]
+      ports:
+        - { protocol: TCP, port: 8080 }
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: data }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: postgres }
+      ports:
+        - { protocol: TCP, port: 5432 }
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: data }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: redis }
+      ports:
+        - { protocol: TCP, port: 6379 }
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: data }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: rabbitmq }
+      ports:
+        - { protocol: TCP, port: 5672 }
+---
+# payment-svc: only booking-svc may call it (ARCHITECTURE.md §2.4); uses PostgreSQL.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: payment-svc
+  namespace: matinee
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: payment-svc }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: booking-svc }
+      ports:
+        - { protocol: TCP, port: 8080 }
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: data }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: postgres }
+      ports:
+        - { protocol: TCP, port: 5432 }
+---
+# notification-svc: consumes RabbitMQ; sends e-mail to Mailpit (DEV only).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: notification-svc
+  namespace: matinee
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: notification-svc }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: data }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: rabbitmq }
+      ports:
+        - { protocol: TCP, port: 5672 }
+    - to:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: mailpit }
+      ports:
+        - { protocol: TCP, port: 1025 }
+---
+# catalog-seed (Job at every sync + nightly CronJob): writes to MongoDB.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: catalog-seed
+  namespace: matinee
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: catalog-seed }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: data }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: mongo }
+      ports:
+        - { protocol: TCP, port: 27017 }
+---
+# data-export (18:00 CronJob): reads PostgreSQL (etl_reader) and catalog-svc.
+# PROD also needs AWS and Databricks: the instance metadata service (IMDS) for
+# the role's credentials, and HTTPS to the internet for STS, S3, SSM and the
+# Databricks API, whose addresses are not fixed. Private ranges stay excluded,
+# so HTTPS cannot be used to reach anything inside the cluster or the VPC.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: data-export
+  namespace: matinee
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: data-export }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: data }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: postgres }
+      ports:
+        - { protocol: TCP, port: 5432 }
+    - to:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: catalog-svc }
+      ports:
+        - { protocol: TCP, port: 8080 }
+    - to:
+        - ipBlock: { cidr: 169.254.169.254/32 }
+      ports:
+        - { protocol: TCP, port: 80 }
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+      ports:
+        - { protocol: TCP, port: 443 }
+---
+# data-generator (CronJob): drives the public API through Traefik, like a user
+# (ADR-026): HTTP in DEV (web 8000), HTTPS in PROD (websecure 8443).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: data-generator
+  namespace: matinee
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: data-generator }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: traefik }
+      ports:
+        - { protocol: TCP, port: 8000 }
+        - { protocol: TCP, port: 8443 }
+---
+# Mailpit (DEV only; in PROD this selects no pod): SMTP from notification-svc
+# and Alertmanager, its web UI through Traefik.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mailpit
+  namespace: matinee
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: mailpit }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: notification-svc }
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: monitoring }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: alertmanager }
+      ports:
+        - { protocol: TCP, port: 1025 }
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: traefik }
+      ports:
+        - { protocol: TCP, port: 8025 }

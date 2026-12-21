@@ -73,4 +73,5 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 067 | [A re-run promotes images that are in ECR but not in PROD, no tag by hand](0067-re-run-promotes-images-already-in-ecr.md) | Accepted (changes one consequence of ADR-058) |
 | 068 | [Server-side apply for the app Applications](0068-server-side-apply-for-the-app-applications.md) | Accepted (fixes the revert finding of #661171) |
 | 069 | [The start schedule lists the remaining working days, so holidays are skipped](0069-start-schedule-lists-the-working-days.md) | Accepted (changes the start rule of ADR-056) |
-| 070 | [The backup bucket lives in state-bootstrap; one backup pod dumps both databases and uploads with the AWS CLI](0070-backup-bucket-in-state-bootstrap-one-pod-three-steps.md) | Proposed (completes ADR-023 / ADR-049) |
+| 070 | [The backup bucket lives in state-bootstrap; one backup pod dumps both databases and uploads with the AWS CLI](0070-backup-bucket-in-state-bootstrap-one-pod-three-steps.md) | Accepted (completes ADR-023 / ADR-049) |
+| 071 | [NetworkPolicies per component next to the namespaces; Pod Security "restricted" enforced](0071-network-policies-per-component-and-pss-restricted-enforced.md) | Proposed |

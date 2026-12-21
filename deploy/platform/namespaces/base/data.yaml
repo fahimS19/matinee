@@ -4,7 +4,9 @@ metadata:
   name: data
   labels:
     app.kubernetes.io/part-of: matinee
-    # Warn (not yet refuse) on anything the "restricted" Pod Security Standard
-    # forbids; enforcement for all namespaces comes with the Phase 4 hardening.
+    # Refuse any pod the "restricted" Pod Security Standard forbids (#661190,
+    # ADR-071), with the rules of our k3s version (v1.37), not "latest".
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: v1.37
     pod-security.kubernetes.io/warn: restricted
-    pod-security.kubernetes.io/warn-version: latest
+    pod-security.kubernetes.io/warn-version: v1.37

@@ -6,7 +6,9 @@ metadata:
     app.kubernetes.io/part-of: matinee
     # HTTPRoutes in this namespace may attach to matinee-gateway (ADR-034).
     matinee.io/gateway-access: "true"
-    # Warn (not yet refuse) on what the "restricted" Pod Security Standard
-    # forbids; enforcement comes with the Phase 4 hardening (as in "data").
+    # Refuse any pod the "restricted" Pod Security Standard forbids (#661190,
+    # ADR-071), with the rules of our k3s version (v1.37), not "latest".
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: v1.37
     pod-security.kubernetes.io/warn: restricted
-    pod-security.kubernetes.io/warn-version: latest
+    pod-security.kubernetes.io/warn-version: v1.37

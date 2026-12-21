@@ -1,0 +1,26 @@
+# ADR-071 NetworkPolicies per component next to the namespaces; Pod Security "restricted" enforced
+
+- **Problem:**
+  - Must-have 7 and #661190: each pod may talk only to what it needs, and a pod that breaks the "restricted" Pod Security Standard must be refused, not only warned about. Until now every pod could open any connection, and `matinee` and `data` only had `warn: restricted` with version `latest`.
+  - The rules must keep working: the gateway, Prometheus scraping, the catalog seed, the data generator, data-export (PostgreSQL, catalog-svc, AWS, Databricks), the backup Job (PostgreSQL, MongoDB, IMDS, S3), the RabbitMQ definitions import and, in DEV, Mailpit for notification-svc and Alertmanager. External Secrets must still write the Secrets.
+- **Options:**
+  - Where: (a) a policy file next to each component (`deploy/apps/<name>`, `deploy/platform/<store>`); (b) one file per namespace in `deploy/platform/namespaces/base`, in the same Application as the namespace.
+  - How: (c) one big policy per namespace; (d) default deny + DNS + one policy per component (its ingress and egress).
+  - Outside traffic of data-export and backup: (e) S3 and AWS address lists; (f) TCP 443 to `0.0.0.0/0` except the private ranges, plus `169.254.169.254/32:80`.
+  - Pod Security: (g) keep `warn`; (h) `enforce` + `warn` `restricted`, pinned to `v1.37` (the k3s version).
+- **Decision:** (b), (d), (f), (h).
+  - `network-policies-matinee.yaml` (13 policies) and `network-policies-data.yaml` (8): `default-deny` (Ingress + Egress, every pod), `allow-dns` (UDP/TCP 53 to CoreDNS), then one per component; peers selected by `app.kubernetes.io/name` and `kubernetes.io/metadata.name`. Flows: ARCHITECTURE.md §7.
+  - Only `matinee` and `data` are fenced. `kube-system`, `monitoring`, `platform`, `argocd` and `argo-rollouts` run third-party charts and are left open.
+  - The backup Job waits until PostgreSQL answers (`pg_isready`, at most ~20 s) before its first dump.
+  - `scripts/check-network-policies.sh` proves it with test pods that borrow a component's label.
+- **Why:**
+  - (b): the namespace and its fence come in one sync wave (-2), so no pod ever runs before its rules exist, and all flows can be reviewed in two files. With (a) a new app could start before its policy and be cut off, and the flows would be spread over 12 folders.
+  - (d): a connection needs the sender's egress and the receiver's ingress, so a policy per component reads as "what it receives, what it opens". One big policy (c) cannot express "only booking-svc to payment-svc" in a readable way.
+  - (f): S3, STS, SSM and Databricks have no fixed addresses; NetworkPolicy has no DNS names. Excluding `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16` keeps the rule from opening the pods, the Services, the VPC or the DEV host network. Only the two Jobs that need it get the rule.
+  - (h): every pod already passed `restricted` (server dry run on DEV: no warning); pinning the version keeps a k3s upgrade from changing the rules without a commit.
+  - Kubelet probes and `kubectl port-forward`/`exec` are not affected: Kubernetes always allows traffic from the pod's own node.
+- **Consequences:**
+  - A new component or a new connection needs a policy change in the same PR, or it is silently dropped (a time-out, not an error). The restore Job of #661187 must carry `app.kubernetes.io/name: backup` or get its own policy.
+  - k3s's kube-router needs about a second to add a new pod's address to the rules, so a Job that connects in its first second can fail once. The backup Job waits (above); the import Job already retries; the others start slower than that.
+  - Test pods in `matinee` and `data` must pass `restricted` (non-root, no privilege escalation, `drop: [ALL]`, RuntimeDefault seccomp), as in the check script.
+  - Third-party namespaces stay open; reviewed in #661191.
