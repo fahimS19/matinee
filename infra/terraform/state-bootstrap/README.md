@@ -1,13 +1,14 @@
 # state-bootstrap
 
-Creates the two S3 buckets that must outlive the `prod` stack (ADR-029):
+Creates the three S3 buckets that must outlive the `prod` stack (ADR-029, ADR-070):
 
 | Bucket | Holds |
 |---|---|
 | `trainee-30246-matinee-s3-iac-state` | Terraform state of `prod` (S3 backend, `use_lockfile = true`) |
 | `trainee-30246-matinee-s3-data-raw` | daily CSV exports for Databricks, `<entity>/date=YYYY-MM-DD/`; never edited or deleted |
+| `trainee-30246-matinee-s3-backup` | daily database dumps, `{postgres,mongo}/date=YYYY-MM-DD/` (`backup.tf`); kept here so the `prod` rebuild drill cannot delete them |
 
-Each bucket has versioning on, SSE-S3 (AES256) encryption and all four public-access blocks on. The 5 tags come from the provider's `default_tags`, plus `Name`. `prevent_destroy` stops a `terraform destroy` from removing them.
+`iac-state` and `data-raw` have versioning on; `backup` has none, so its lifecycle rule really deletes dumps older than 14 days (and aborts incomplete uploads after 1 day). Each bucket has SSE-S3 (AES256) encryption and all four public-access blocks on. The 5 tags come from the provider's `default_tags`, plus `Name`. `prevent_destroy` stops a `terraform destroy` from removing them.
 
 ## Run
 

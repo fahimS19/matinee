@@ -126,7 +126,7 @@ flowchart TB
 
 | Item | Design |
 |---|---|
-| Terraform | Terraform 1.16, AWS provider 6.75.0 (pinned exactly). `state-bootstrap` stack (local state) creates the versioned, encrypted, private buckets `trainee-30246-matinee-s3-iac-state` and `trainee-30246-matinee-s3-data-raw` with `prevent_destroy`, so destroying `prod` never touches them; `prod` stack uses it as backend with native S3 locking; provider `default_tags` sets the 5 tags (ADR-029) |
+| Terraform | Terraform 1.16, AWS provider 6.75.0 (pinned exactly). `state-bootstrap` stack (local state) creates the versioned, encrypted, private buckets `trainee-30246-matinee-s3-iac-state` and `trainee-30246-matinee-s3-data-raw`, and the unversioned `trainee-30246-matinee-s3-backup` (14-day expiration, ADR-070), all with `prevent_destroy`, so destroying `prod` never touches them; `prod` stack uses it as backend with native S3 locking; provider `default_tags` sets the 5 tags (ADR-029) |
 | Network | VPC `10.19.0.0/16` (assigned), one public subnet `10.19.1.0/24` in `us-east-1a`, internet gateway, own route table, free S3 gateway endpoint. No NAT gateway, Elastic IP or load balancer (not allowed) (ADR-014). Written to pass the academy IAM policies: tags in every create call, AWS's default route table and security group left untouched (ADR-048) |
 | Security group | Inbound 80 and 443 only; no 22, no 6443; inline rules (ADR-048) |
 | Admin access | SSM Session Manager (shell) and SSM port forwarding (`kubectl`, Argo CD, Prometheus for the laptop Grafana) (ADR-030) |
@@ -216,7 +216,7 @@ Secrets: database passwords, MongoDB and RabbitMQ logins, JWT key pair, Databric
 
 | Item | Design |
 |---|---|
-| Logical backups | Daily 18:30 `pg_dump` (each database) + `mongodump` → `s3://trainee-30246-matinee-s3-backup/…/date=YYYY-MM-DD/`, kept 14 days |
+| Logical backups | CronJob `backup`, 18:30 Mon–Fri: `pg_dump` (users, bookings, payments) + `mongodump` (catalog) → `s3://trainee-30246-matinee-s3-backup/{postgres,mongo}/date=YYYY-MM-DD/`, kept 14 days; official `postgres`, `mongo` and `amazon/aws-cli:2.44.5` images; failure → `JobFailed` alert (ADR-070) |
 | Volume snapshots | None scheduled (the boundary has no `ec2:CreateSnapshot`, ADR-049); a manual snapshot before risky changes |
 | Not backed up | Redis (temporary holds), RabbitMQ in-flight messages |
 | Drills | Restore one database from S3; full rebuild (destroy → apply → Argo CD sync → restore), timed |
