@@ -453,7 +453,7 @@ Rules:
 
 | Item                     | Design                                                                                                                                                                                           |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Logical backups          | Daily 18:30 CronJob: `pg_dump` (each database) + `mongodump` → `s3://trainee-30246-matinee-s3-backup/{postgres,mongo}/date=YYYY-MM-DD/`; lifecycle rule deletes after 14 days                    |
+| Logical backups          | CronJob `backup` (namespace `data`, PROD only), 18:30 Asia/Dhaka Mon–Fri: `pg_dump -Fc` of `users`, `bookings`, `payments` + `mongodump` of `catalog` → `s3://trainee-30246-matinee-s3-backup/postgres/date=YYYY-MM-DD/<db>.dump`, `…/mongo/date=YYYY-MM-DD/catalog.archive.gz` (UTC date); init containers `postgres:18.7-alpine3.24`, `mongo:8.0.38-noble`, upload `amazon/aws-cli:2.44.5` with `role-ec2`. Bucket in `state-bootstrap` (outlives `prod`), no versioning, lifecycle deletes after 14 days. A failed run fires `JobFailed` (ADR-070) |
 | Volume backups           | None scheduled: the boundary has no `ec2:CreateSnapshot` (ADR-049). The engineer takes a manual snapshot before a risky change. Losing the data volume = restore the latest dumps |
 | Not backed up            | Redis (holds are temporary by design); RabbitMQ (in-flight messages only; durable on disk)                                                                                                       |
 | Restore drills           | (1) Restore one database from S3 into the running cluster. (2) Full rebuild: `terraform destroy` → `terraform apply` → Argo CD re-syncs → restore data. Timed → RTO                              |
@@ -598,7 +598,7 @@ matinee/
 │   ├── bootstrap/             install-k3s.sh, install-argocd.sh (shared DEV/PROD), Traefik HelmChartConfig
 │   ├── dev-vm/                Vagrantfile
 │   └── terraform/
-│       ├── state-bootstrap/   creates the state and data-raw buckets (local state)
+│       ├── state-bootstrap/   creates the state, data-raw and backup buckets (local state)
 │       └── prod/              network, compute, iam, storage, scheduling, monitoring
 ├── ci/
 │   ├── jenkins/               docker-compose, casc.yaml, plugins

@@ -1,0 +1,11 @@
+# Daily database backup to S3 (ADR-023, ADR-070). PROD only: the DEV VM has no
+# AWS role, and DEV data is test data. Namespace "data", next to the stores
+# and their password Secrets.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: data
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: matinee
+resources:
+  - cronjob.yaml

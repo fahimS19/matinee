@@ -1,0 +1,21 @@
+# ADR-070 The backup bucket lives in state-bootstrap; one backup pod dumps both databases and uploads with the AWS CLI
+
+- **Problem:**
+  - ADR-023 and ADR-049 want daily `pg_dump` + `mongodump` to a backup bucket with a 14-day lifecycle (#661186). Two things were still open: which Terraform stack owns the bucket, and which image does the dumping and the upload. The drill of #661187 runs `terraform destroy` on `prod` and then restores from that bucket.
+- **Options:**
+  - Bucket: (a) in `prod` with the other PROD resources; (b) in `state-bootstrap`, next to `iac-state` and `data-raw`.
+  - Job: (c) our own backup image (Postgres client + MongoDB tools + AWS CLI) built by Jenkins; (d) one pod from three official images: `postgres` and `mongo` as init containers that write to a shared emptyDir, then `amazon/aws-cli` uploads the folder.
+- **Decision:** (b) and (d).
+  - `infra/terraform/state-bootstrap/backup.tf`: `trainee-30246-matinee-s3-backup`, SSE-S3, all public-access blocks, `prevent_destroy`, expiration after 14 days, incomplete uploads aborted after 1 day, **no versioning**.
+  - `deploy/platform/backup/cronjob.yaml`: CronJob `backup` in namespace `data`, 18:30 Asia/Dhaka Mon–Fri, images `postgres:18.7-alpine3.24`, `mongo:8.0.38-noble` (the servers' own versions) and `amazon/aws-cli:2.44.5`. Keys `postgres/date=YYYY-MM-DD/{users,bookings,payments}.dump` (custom format) and `mongo/date=YYYY-MM-DD/catalog.archive.gz`. PROD only (Application `backup`, wave 1); DEV has no AWS role.
+- **Why:**
+  - (a) would let the rebuild drill delete the very dumps it has to restore. In `state-bootstrap` the bucket outlives `prod`, as `data-raw` does (ADR-029).
+  - No versioning: each dump has a dated key, and with versions the expiration only hides an object behind a delete marker, so old dumps would still be stored.
+  - (d) needs no new image, no pipeline change and no Trivy findings of our own; the dump tools have the same major version as the servers. Init containers run in order, so the upload starts only after both dumps succeeded, and any failed step fails the Job, which the existing `JobFailed` rule alerts on (ADR-062).
+  - Credentials: `role-ec2` through IMDS already has `s3:PutObject/GetObject/ListBucket` on this bucket (`iam.tf`, WriteBackups), so `prod` needs no change.
+- **Consequences:**
+  - The bucket is created by `terraform apply` in `state-bootstrap` (local state on the laptop). The final clean-up must remove `prevent_destroy` and empty the bucket before `terraform destroy`, as for the other two buckets.
+  - The date in the key is UTC; at 18:30 Dhaka (12:30 UTC) it is the same day. A second run on the same day overwrites that day's files.
+  - The upload container runs as uid 10001 with `HOME=/tmp`; all three steps share uid 10001 so each can read the others' files.
+  - Weekends and holidays have no backup (the server is off). RPO ≤ 24 h on working days, up to 3 days over a weekend, when nothing changes because the server is off.
+  - Restore (#661187): `pg_restore --clean --if-exists -d <db>` and `mongorestore --gzip --archive=… --drop`.

@@ -6,7 +6,7 @@
 # Sync waves (each wave waits until the previous one is Healthy):
 #   -3 controllers (External Secrets, Argo Rollouts)   -2 namespaces + Gateway
 #   -1 secrets (ClusterSecretStore + ExternalSecrets)   0 data stores
-#    1 monitoring, canary analysis   2 our services (apps.yaml); Fluent Bit (PROD only) in wave 0
+#    1 monitoring, canary analysis, backup   2 our services (apps.yaml); Fluent Bit (PROD only) in wave 0
 ---
 # External Secrets Operator (ADR-020, ADR-053): copies the SSM parameters into
 # Secrets with the instance role. Namespace "platform" is made by install-k3s.sh.
@@ -154,6 +154,28 @@ spec:
     repoURL: git@github.com:fahimS19/matinee.git
     targetRevision: main
     path: deploy/platform/data
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: data
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    retry: { limit: 10, backoff: { duration: 15s, factor: 2, maxDuration: 3m } }
+---
+# Daily pg_dump + mongodump to the S3 backup bucket (#661186, ADR-070). PROD
+# only. Wave 1: after the data stores, whose Secrets and Services it uses.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: backup
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:fahimS19/matinee.git
+    targetRevision: main
+    path: deploy/platform/backup
   destination:
     server: https://kubernetes.default.svc
     namespace: data

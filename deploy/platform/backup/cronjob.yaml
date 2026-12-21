@@ -1,0 +1,141 @@
+# Daily logical backup (ADR-023, ADR-049, ADR-070): 18:30 Dhaka, Mon-Fri,
+# after the data export (18:00) and before the PROD server stops (19:00).
+#
+# One pod, three steps that share the folder /backup (emptyDir):
+#   1. pg-dump     (postgres image, init container)  one file per database
+#   2. mongo-dump  (mongo image, init container)     the catalog database
+#   3. upload      (aws-cli image)                   /backup -> S3 backup bucket
+# Init containers run one after the other, so "upload" starts only when both
+# dumps succeeded; any failed step fails the Job and JobFailed alerts (ADR-062).
+#
+# S3 layout: s3://trainee-30246-matinee-s3-backup/{postgres,mongo}/date=YYYY-MM-DD/
+# The date is UTC; at 18:30 Dhaka (12:30 UTC) it is the same day.
+# The bucket deletes objects after 14 days (infra/terraform/state-bootstrap/backup.tf).
+# Run one now: kubectl -n data create job --from=cronjob/backup backup-manual-1
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup
+  labels:
+    app.kubernetes.io/name: backup
+    app.kubernetes.io/component: job
+spec:
+  schedule: "30 18 * * 1-5"
+  timeZone: Asia/Dhaka
+  concurrencyPolicy: Forbid
+  # If the server was down at 18:30, still run when it is back within 20 min.
+  startingDeadlineSeconds: 1200
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      # Safe to repeat: a second run on the same day overwrites the same keys.
+      backoffLimit: 1
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: backup
+            app.kubernetes.io/component: job
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          # One user for all three steps, so each can read what the others wrote.
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: pg-dump
+              image: postgres:18.7-alpine3.24 # same version as the server
+              command: [/bin/sh, -c]
+              args:
+                - |
+                  set -eu
+                  dir="/backup/postgres/date=$(date -u +%F)"
+                  mkdir -p "$dir"
+                  # Custom format (-Fc): compressed, restored with pg_restore.
+                  for db in users bookings payments; do
+                    pg_dump -h postgres -U postgres -d "$db" -Fc -f "$dir/$db.dump"
+                    echo "dumped postgres/$db"
+                  done
+              env:
+                - name: PGPASSWORD # read by pg_dump, never on the command line
+                  valueFrom:
+                    secretKeyRef: { name: postgres-passwords, key: POSTGRES_PASSWORD }
+              resources:
+                requests: { cpu: 20m, memory: 32Mi }
+                limits: { cpu: 300m, memory: 128Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - { name: backup, mountPath: /backup }
+            - name: mongo-dump
+              image: mongo:8.0.38-noble # same version as the server; has mongodump
+              command: [/bin/sh, -c]
+              args:
+                - |
+                  set -eu
+                  dir="/backup/mongo/date=$(date -u +%F)"
+                  mkdir -p "$dir"
+                  # The password goes in a config file in /tmp, not on the
+                  # command line where "ps" would show it.
+                  printf 'password: "%s"\n' "$MONGO_ROOT_PASSWORD" > /tmp/mongodump.yaml
+                  mongodump --host mongo --username admin --authenticationDatabase admin \
+                    --config /tmp/mongodump.yaml \
+                    --db catalog --archive="$dir/catalog.archive.gz" --gzip
+                  echo "dumped mongo/catalog"
+              env:
+                - name: MONGO_ROOT_PASSWORD
+                  valueFrom:
+                    secretKeyRef: { name: mongo-passwords, key: MONGO_ROOT_PASSWORD }
+              resources:
+                requests: { cpu: 20m, memory: 32Mi }
+                limits: { cpu: 300m, memory: 128Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - { name: backup, mountPath: /backup }
+                - { name: tmp, mountPath: /tmp }
+          containers:
+            - name: upload
+              image: amazon/aws-cli:2.44.5
+              command: [/bin/sh, -c]
+              args:
+                - |
+                  set -eu
+                  # Credentials: the server's role-ec2 through IMDS (hop limit 2),
+                  # which may write only to the backup bucket (iam.tf WriteBackups).
+                  aws s3 cp /backup "s3://$BACKUP_BUCKET/" --recursive --only-show-errors
+                  echo "uploaded to s3://$BACKUP_BUCKET/:"
+                  aws s3 ls "s3://$BACKUP_BUCKET/" --recursive | grep "date=$(date -u +%F)/"
+              env:
+                - { name: BACKUP_BUCKET, value: trainee-30246-matinee-s3-backup }
+                - { name: AWS_REGION, value: us-east-1 }
+                - { name: HOME, value: /tmp } # the CLI writes its cache below $HOME
+              resources:
+                requests: { cpu: 20m, memory: 64Mi }
+                limits: { cpu: 300m, memory: 192Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - { name: backup, mountPath: /backup, readOnly: true }
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: backup
+              emptyDir:
+                sizeLimit: 256Mi
+            - name: tmp
+              emptyDir:
+                sizeLimit: 16Mi
