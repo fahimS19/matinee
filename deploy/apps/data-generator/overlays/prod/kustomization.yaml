@@ -12,7 +12,7 @@ resources:
 images:
   - name: data-generator
     newName: 072262450408.dkr.ecr.us-east-1.amazonaws.com/trainee-30246-matinee-ecr-data-generator
-    newTag: "6926343"
+    newTag: "25f6afe"
 patches:
   - target:
       kind: ConfigMap

@@ -7,4 +7,4 @@ resources:
 images:
   - name: payment-svc
     newName: 072262450408.dkr.ecr.us-east-1.amazonaws.com/trainee-30246-matinee-ecr-payment-svc
-    newTag: "6926343"
+    newTag: "25f6afe"
