@@ -1,4 +1,4 @@
-# ADR-069 The start schedule lists the remaining working days, so holidays are skipped — Proposed
+# ADR-069 The start schedule lists the remaining working days, so holidays are skipped
 
 - **Problem:**
   - ADR-056 starts PROD at 09:00 Monday to Friday. On Wednesday 16 Dec (Victory Day, a holiday) the schedule started it at 09:00:16 and stopped it at 19:00:18. The Checkpoint 3 review (3.1) asks that the schedule skip holidays; the same rule would start PROD on Friday 25 Dec (Christmas).
@@ -15,3 +15,4 @@
   - The project ends on 29 Dec, so the schedule starts nothing after that date. If the project were extended, the list would need new dates.
   - A start by hand is still possible (for example for a fix), and the 19:00 stop still applies on weekdays. Over the weekend and on 25 Dec, a server started by hand would stay on until stopped by hand.
   - ADR-056 stays Accepted for everything else.
+  - Applied 21 Dec (`terraform apply`, 1 changed): the start schedule reads `cron(0 9 21-24,28-29 12 ? 2026)` Asia/Dhaka in AWS.

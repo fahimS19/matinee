@@ -1,4 +1,4 @@
-# ADR-068 Server-side apply for the app Applications — Proposed
+# ADR-068 Server-side apply for the app Applications
 
 - **Problem:**
   - #661171 (17 Dec): the revert of the bad booking-svc release (PR #59) removed a field (an extra `env` entry) and never reached PROD. Argo CD diffs server-side (`controller.diff.server.side: true`, install-argocd.sh), while the app Applications applied client-side; in that mix a field removed from Git is not seen as a difference, the Application stayed `Synced` and auto-sync skipped it. The field was removed by hand with `kubectl patch`. The Checkpoint 3 review (3.3) asks that the revert needs no manual step.
@@ -16,3 +16,4 @@
   - The pod templates do not change, so the switch itself starts no new pods.
   - The Rollouts controller keeps its own fields: the Service selectors (`managedFieldsManagers`) and the HTTPRoute weights (`jqPathExpressions`) stay ignored, and `RespectIgnoreDifferences` puts their live values into what Argo CD applies.
   - Proof: a small bad release and its `git revert` in PROD, applied by Argo CD with no manual step (#661171).
+  - Proven 21 Dec: bad release PR #76 aborted by the analysis at 20 % (AnalysisRun Failed, 94 × 503 in 87 s); its `git revert` (PR #77, `fe09fab`) was applied by Argo CD alone: the live Rollout lost `CATALOG_URL`, booking-svc Synced + Healthy, no `kubectl patch`.
