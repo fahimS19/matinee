@@ -221,7 +221,7 @@ Secrets: database passwords, MongoDB and RabbitMQ logins, JWT key pair, Databric
 | Not backed up | Redis (temporary holds), RabbitMQ in-flight messages |
 | Restore | Suspended CronJob `restore` (label `backup`, so the backup's NetworkPolicies apply): a Job made from it downloads the chosen day's dumps, drops and recreates each chosen database with `pg_restore --create`, and replaces the catalog with `mongorestore --drop` (ADR-072) |
 | Drills | Restore one database from S3; full rebuild (destroy → apply → Argo CD sync → restore), timed |
-| Targets | RPO ≤ 24 h; RTO ≤ 30 min for a full rebuild. Measured 11 Dec (#661156): PROD rebuilt from code (network, server, volumes, roles) to 14 healthy applications in 12 min 07 s, with no manual step; the server-only rebuild earlier that day took 26 min 31 s |
+| Targets | RPO ≤ 24 h; RTO ≤ 30 min for a full rebuild. Measured 11 Dec (#661156): PROD rebuilt from code (network, server, volumes, roles) to 14 healthy applications in 12 min 07 s, with no manual step; the server-only rebuild earlier that day took 26 min 31 s. Measured 22 Dec (#661187): drill 1, the `bookings` database dropped and restored from S3 in 36 s (2 min 27 s outage), 0 rows lost; drill 2, full rebuild (21 resources) plus restore of all four stores, about 15 min from `terraform destroy` to all 19 applications Healthy with the data back (restore Job 52 s), 0 rows lost against a backup taken 9 min before |
 | Failure tests | Kill app pods, PostgreSQL pod, RabbitMQ; stop notification-svc while bookings continue; reboot the server; bad release |
 
 ## 11. Security
