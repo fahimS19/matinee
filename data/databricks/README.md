@@ -44,7 +44,7 @@ times readable and not in the future; every booking's `updated_at` is on the exp
 Re-run / backfill: run the job (or the export) with any past `date`. Bronze replaces that day, the
 MERGE updates rows only with a newer `updated_at`, gold is rebuilt, so the result is the same however
 often it runs. Rebuild from raw: drop the silver and gold tables and run the job once per day in
-order (proof planned in W4).
+order (proven 22 Dec, #661194; steps in `docs/06-runbook.md` §9.5).
 
 ## Deploy
 
@@ -68,6 +68,17 @@ Run once by hand, for a day whose files are in the volume:
 ```powershell
 databricks bundle run matinee_daily -p dbc-2c9a16a8-794f --params date=2026-12-18
 ```
+
+`bundle run` needs `BUNDLE_VAR_alert_email` set. Without it, start the job by id (find it with
+`databricks jobs list`); in Git Bash put `MSYS_NO_PATHCONV=1` in front:
+
+```powershell
+databricks jobs run-now -p dbc-2c9a16a8-794f --json '{"job_id": <id>, "job_parameters": {"date": "2026-12-18"}}'
+```
+
+Proven 22 Dec (#661193): a file with a negative amount fails silver and leaves gold untouched (failure
+email sent); running the same day twice gives identical silver and gold; a past day is backfilled by the
+export with `EXPORT_DATE`.
 
 Lint: `ruff check .` and `ruff format --check .` (rules in `ruff.toml`). The notebooks run only on
 Databricks, so there are no local unit tests; the job run and `data_checks` are the test.
