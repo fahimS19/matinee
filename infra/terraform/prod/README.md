@@ -32,21 +32,23 @@ The state bucket comes from [state-bootstrap](../state-bootstrap/README.md) and 
 
 user-data runs only on the first boot, and Terraform ignores later changes to it. Before a first boot the SSM values must be set (`scripts/put-prod-secrets.sh`; the deploy key per ADR-051), and the code Argo CD should run must be on `main`. To roll out a new `install-k3s.sh` or AMI: `terraform apply -replace=aws_instance.app`.
 
-Full rebuild proof (#661156, Checkpoint 2), from PowerShell in this folder:
+Full rebuild (#661156 Checkpoint 2; #661187 drill 2), from PowerShell in this folder:
 
 ```powershell
 terraform destroy -target="aws_vpc.main" -target="aws_ebs_volume.data" -target="aws_iam_role.ec2" -target="aws_iam_role.export" -target="aws_iam_role.scheduler"
 terraform plan -out tfplan; terraform apply tfplan
 ```
 
-- Destroyed and made again: the network (VPC, subnet, internet gateway, route table, S3 endpoint, security group), the server, both volumes, the three roles with their policies and the instance profile. Terraform adds everything that depends on a target, so five targets are enough.
+- Destroyed and made again (21 resources): the network (VPC, subnet, internet gateway, route table and its association, S3 endpoint, security group), the server, both volumes and the attachment, the three roles with their policies and the instance profile, the start/stop schedules and the two watchdog alarms. Terraform adds everything that depends on a target, so five targets are enough.
 - Kept, on purpose:
   - the ECR repositories, which hold the images built by Jenkins (pushing them again is a CI job, not part of the platform);
   - the 13 SSM parameters, whose values are set by hand and never in code (`scripts/put-prod-secrets.sh`);
   - the CI user, whose access key lives on the DEV VM;
   - the state and data buckets, which are in `state-bootstrap` with `prevent_destroy`.
 - The data volume is new, so the databases start empty and the catalog is seeded again. Watch the boot with `sudo tail -f /var/log/cloud-init-output.log` in a Session Manager shell.
+- Bring the data back from the newest S3 backup (ADR-072) as soon as Application `backup` is Synced and `postgres-0` and `mongo-0` are Running: `sudo k3s kubectl -n data create job --from=cronjob/restore restore-1`. Take a backup first if the old server still runs: `sudo k3s kubectl -n data create job --from=cronjob/backup backup-pre-rebuild`.
 - Measured 11 Dec: 17 destroyed, 17 added, 12 min 07 s from `destroy` to 14 healthy applications. (Server and data volume only, earlier that day: 26 min 31 s.)
+- Measured 22 Dec (#661187 drill 2, with the data): 21 destroyed, 21 added; `destroy` 08:14 UTC, apply done 08:19, restore Job 08:26:40–08:27:32 (52 s, 115 users, 514 bookings, 514 payments, 218 catalog documents), all 19 applications Healthy by 08:29:21: about 15 min, 0 rows lost against the backup taken at 08:04:53.
 
 ## Run
 
