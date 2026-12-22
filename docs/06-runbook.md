@@ -76,4 +76,4 @@ derived table is created again by the job.
 4. Compare: for each table, `SELECT * FROM before_<t> EXCEPT ALL SELECT * FROM <t>` and the reverse return 0 rows. Then drop the `before_` copies.
 
 Proven 22 Dec (#661194): 9 tables dropped, 4 days (15, 17, 18, 21 Dec) rebuilt by four UI runs in 3 min 42 s of job time (06:10–06:17 UTC); all five
-silver and gold tables identical to before (320 bookings, 44 shows, 24 + 44 + 4 gold rows, 0 differences).
+silver and gold tables identical to before (320 bookings, 44 shows, 24 + 44 + 4 gold rows, 0 differences). The same evening the 18:00 export added 22 Dec (run 828427082762375, 1 min 23 s). If the dashboard still shows old numbers after a run, click Refresh: it keeps cached query results until then.
