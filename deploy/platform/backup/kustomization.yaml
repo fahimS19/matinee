@@ -9,3 +9,4 @@ labels:
       app.kubernetes.io/part-of: matinee
 resources:
   - cronjob.yaml
+  - restore-cronjob.yaml # suspended; a restore is a Job made from it (ADR-072)
