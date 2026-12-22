@@ -1,0 +1,24 @@
+# ADR-072 A restore is a Job made from a suspended CronJob `restore`, labelled as the backup
+
+- **Problem:**
+  - #661187 needs a restore from the S3 dumps of ADR-070, twice: one database in the running cluster (drill 1) and every store after a full rebuild (drill 2). The restore must work on a server that was just rebuilt, inside an SSM session, where no repository files exist.
+  - The NetworkPolicies of ADR-071 deny every connection a pod has no policy for, so the restore pod must be allowed to reach PostgreSQL, MongoDB, IMDS and S3.
+  - ADR-070 named `pg_restore --clean --if-exists -d <db>`, which needs the database to exist; drill 1 drops it first.
+- **Options:**
+  - (a) A Job manifest in the repository, copied to the server and applied by hand.
+  - (b) A suspended CronJob `restore` in the `backup` Application; a restore is `kubectl create job --from=cronjob/restore`, with the store and the date changed through `--dry-run=client -o yaml | sed`.
+  - (c) A script that runs `pg_restore` / `mongorestore` from the laptop through port forwarding.
+  - Label: (d) its own `app.kubernetes.io/name: restore` with two more NetworkPolicy rules; (e) `app.kubernetes.io/name: backup`, the backup's rules.
+- **Decision:** (b) and (e).
+  - `deploy/platform/backup/restore-cronjob.yaml`: schedule `0 0 31 2 *` (never due) and `suspend: true`; one pod with init containers `download` (`amazon/aws-cli:2.44.5`, the newest `date=` folder or `RESTORE_DATE`), `pg-restore` (`postgres:18.7-alpine3.24`) and the container `mongo-restore` (`mongo:8.0.38-noble`), sharing an emptyDir. `STORES` (default `users bookings payments catalog`) picks what is restored.
+  - Each chosen database: `DROP DATABASE IF EXISTS <db> WITH (FORCE)`, then `pg_restore --create --exit-on-error -d postgres`, then the row count of every table. Catalog: `mongorestore --drop --nsInclude 'catalog.*'`.
+  - `backoffLimit: 0`: a failed restore is looked at by a person, not repeated.
+- **Why:**
+  - (b) is in Git and in the cluster as soon as Argo CD syncs, so the rebuilt server can restore with one command and nothing to copy; (a) needs a file on the server, (c) needs a long port-forward per store and a laptop with both client tools.
+  - (e): the restore talks to exactly what the backup talks to, so the backup's NetworkPolicies already fit and the policy files need no change; `app.kubernetes.io/component: restore` tells the two apart.
+  - Drop + `--create` works the same whether the database was dropped (drill 1), is the empty one a new cluster made (drill 2), or is damaged. The database owner (`booking_svc`, …) comes from the dump; the roles exist because the PostgreSQL init script made them.
+- **Consequences:**
+  - Replaces ADR-070's restore command (`pg_restore --clean --if-exists`); the rest of ADR-070 stands.
+  - A restore rolls the chosen databases back to the time of the dump: everything written since is lost (RPO = time since the last 18:30 backup). Restore only the store that needs it.
+  - While a database is dropped and restored, its service answers 5xx for a few seconds; its connection pool reconnects by itself.
+  - Argo CD shows the CronJob as Synced and Healthy while suspended. PROD only, like the backup: DEV has no AWS role.

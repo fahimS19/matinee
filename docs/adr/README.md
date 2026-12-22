@@ -75,3 +75,4 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 069 | [The start schedule lists the remaining working days, so holidays are skipped](0069-start-schedule-lists-the-working-days.md) | Accepted (changes the start rule of ADR-056) |
 | 070 | [The backup bucket lives in state-bootstrap; one backup pod dumps both databases and uploads with the AWS CLI](0070-backup-bucket-in-state-bootstrap-one-pod-three-steps.md) | Accepted (completes ADR-023 / ADR-049) |
 | 071 | [NetworkPolicies per component next to the namespaces; Pod Security "restricted" enforced](0071-network-policies-per-component-and-pss-restricted-enforced.md) | Proposed |
+| 072 | [A restore is a Job made from a suspended CronJob `restore`, labelled as the backup](0072-restore-is-a-suspended-cronjob-labelled-backup.md) | Proposed (changes the restore command of ADR-070) |

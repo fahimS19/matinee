@@ -1,0 +1,164 @@
+# Restore from the S3 backup (#661187, ADR-072). Never runs on its own:
+# "suspend: true" keeps the schedule off, and the CronJob is only a template
+# that Argo CD keeps in the cluster, so a restore needs no file on the server.
+#
+# Restore everything from the newest backup:
+#   kubectl -n data create job --from=cronjob/restore restore-1
+# Restore one store, or another day: change the two values on the way in, e.g.
+#   kubectl -n data create job --from=cronjob/restore restore-bookings --dry-run=client -o yaml \
+#     | sed -e 's/value: users bookings payments catalog/value: bookings/' \
+#     | kubectl create -f -
+#   (add  -e 's/value: latest/value: "2026-12-21"/'  for a given day)
+#
+# One pod, three steps that share the folder /restore (emptyDir), as the backup:
+#   1. download    (aws-cli image)   S3 -> /restore, the newest date or RESTORE_DATE
+#   2. pg-restore  (postgres image)  each chosen database: drop it, then recreate it from its dump
+#   3. mongo-restore (mongo image)   the catalog database, collections replaced
+# The pod is labelled app.kubernetes.io/name: backup, so it gets the backup
+# Job's NetworkPolicies (PostgreSQL, MongoDB, IMDS, S3; ADR-071).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: restore
+  labels:
+    app.kubernetes.io/name: backup
+    app.kubernetes.io/component: restore
+spec:
+  # Never due (31 Feb), and suspended: it only runs when a Job is made from it.
+  schedule: "0 0 31 2 *"
+  suspend: true
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      # A restore is not repeated by itself: a failure needs a person to look.
+      backoffLimit: 0
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: backup
+            app.kubernetes.io/component: restore
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: download
+              image: amazon/aws-cli:2.44.5
+              command: [/bin/sh, -c]
+              args:
+                - |
+                  set -eu
+                  # "latest" = the newest date= folder under postgres/.
+                  date="$RESTORE_DATE"
+                  if [ "$date" = latest ]; then
+                    date=$(aws s3 ls "s3://$BACKUP_BUCKET/postgres/" | sed -n 's/.*PRE date=\(.*\)\//\1/p' | sort | tail -1)
+                  fi
+                  [ -n "$date" ] || { echo "no backup found in s3://$BACKUP_BUCKET/postgres/" >&2; exit 1; }
+                  echo "restoring the backup of $date"
+                  aws s3 cp "s3://$BACKUP_BUCKET/postgres/date=$date/" /restore/postgres/ --recursive --only-show-errors
+                  aws s3 cp "s3://$BACKUP_BUCKET/mongo/date=$date/" /restore/mongo/ --recursive --only-show-errors
+                  ls -l /restore/postgres /restore/mongo
+              env:
+                - { name: RESTORE_DATE, value: latest }
+                - { name: BACKUP_BUCKET, value: trainee-30246-matinee-s3-backup }
+                - { name: AWS_REGION, value: us-east-1 }
+                - { name: HOME, value: /tmp }
+              resources:
+                requests: { cpu: 20m, memory: 64Mi }
+                limits: { cpu: 300m, memory: 192Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - { name: restore, mountPath: /restore }
+                - { name: tmp, mountPath: /tmp }
+            - name: pg-restore
+              image: postgres:18.7-alpine3.24
+              command: [/bin/sh, -c]
+              args:
+                - |
+                  set -eu
+                  # Wait for the NetworkPolicy to cover this new pod (ADR-071).
+                  for i in 1 2 3 4 5 6 7 8 9 10; do
+                    pg_isready -h postgres -t 2 -q && break
+                    sleep 1
+                  done
+                  for db in $STORES; do
+                    case "$db" in users|bookings|payments) ;; *) continue ;; esac
+                    # FORCE closes the service's open connections; its pool
+                    # reconnects once the database is back. --create makes the
+                    # database again with its owner from the dump (booking_svc, ...).
+                    psql -h postgres -U postgres -d postgres -v ON_ERROR_STOP=1 \
+                      -c "DROP DATABASE IF EXISTS $db WITH (FORCE)"
+                    pg_restore -h postgres -U postgres -d postgres --create --exit-on-error "/restore/postgres/$db.dump"
+                    echo "restored postgres/$db; rows per table:"
+                    for t in $(psql -h postgres -U postgres -d "$db" -Atc "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1"); do
+                      echo "  $t $(psql -h postgres -U postgres -d "$db" -Atc "SELECT count(*) FROM $t")"
+                    done
+                  done
+              env:
+                - { name: STORES, value: "users bookings payments catalog" }
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef: { name: postgres-passwords, key: POSTGRES_PASSWORD }
+              resources:
+                requests: { cpu: 20m, memory: 32Mi }
+                limits: { cpu: 300m, memory: 128Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - { name: restore, mountPath: /restore, readOnly: true }
+          containers:
+            - name: mongo-restore
+              image: mongo:8.0.38-noble
+              command: [/bin/sh, -c]
+              args:
+                - |
+                  set -eu
+                  case " $STORES " in
+                    *" catalog "*) ;;
+                    *) echo "catalog not chosen, nothing to do"; exit 0 ;;
+                  esac
+                  printf 'password: "%s"\n' "$MONGO_ROOT_PASSWORD" > /tmp/mongorestore.yaml
+                  # --drop replaces each collection, so the seed made by a
+                  # fresh cluster is overwritten by the backup.
+                  mongorestore --host mongo --username admin --authenticationDatabase admin \
+                    --config /tmp/mongorestore.yaml \
+                    --nsInclude 'catalog.*' --drop --gzip --archive=/restore/mongo/catalog.archive.gz
+                  echo "restored mongo/catalog"
+              env:
+                - { name: STORES, value: "users bookings payments catalog" }
+                - name: MONGO_ROOT_PASSWORD
+                  valueFrom:
+                    secretKeyRef: { name: mongo-passwords, key: MONGO_ROOT_PASSWORD }
+              resources:
+                requests: { cpu: 20m, memory: 64Mi }
+                limits: { cpu: 300m, memory: 256Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - { name: restore, mountPath: /restore, readOnly: true }
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: restore
+              emptyDir:
+                sizeLimit: 256Mi
+            - name: tmp
+              emptyDir:
+                sizeLimit: 16Mi
