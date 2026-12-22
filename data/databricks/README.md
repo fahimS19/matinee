@@ -44,7 +44,7 @@ times readable and not in the future; every booking's `updated_at` is on the exp
 Re-run / backfill: run the job (or the export) with any past `date`. Bronze replaces that day, the
 MERGE updates rows only with a newer `updated_at`, gold is rebuilt, so the result is the same however
 often it runs. Rebuild from raw: drop the silver and gold tables and run the job once per day in
-order (proof planned in W4).
+order (proven 22 Dec, #661194; steps in `docs/06-runbook.md` §9.5).
 
 ## Deploy
 

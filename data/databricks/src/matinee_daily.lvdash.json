@@ -362,6 +362,248 @@
             "width": 3,
             "height": 6
           }
+        },
+        {
+          "widget": {
+            "name": "tickets-per-movie",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "movie_sales",
+                  "fields": [
+                    {
+                      "name": "movie_title",
+                      "expression": "`movie_title`"
+                    },
+                    {
+                      "name": "sum(tickets)",
+                      "expression": "SUM(`tickets`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "movie_title",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "movie_title"
+                },
+                "y": {
+                  "fieldName": "sum(tickets)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Tickets"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Tickets sold per movie"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 15,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "kpis-table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpis",
+                  "fields": [
+                    {
+                      "name": "day",
+                      "expression": "`day`"
+                    },
+                    {
+                      "name": "bookings",
+                      "expression": "`bookings`"
+                    },
+                    {
+                      "name": "confirmed",
+                      "expression": "`confirmed`"
+                    },
+                    {
+                      "name": "failed",
+                      "expression": "`failed`"
+                    },
+                    {
+                      "name": "pending",
+                      "expression": "`pending`"
+                    },
+                    {
+                      "name": "tickets_sold",
+                      "expression": "`tickets_sold`"
+                    },
+                    {
+                      "name": "revenue",
+                      "expression": "`revenue`"
+                    },
+                    {
+                      "name": "confirmed_pct",
+                      "expression": "`confirmed_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "day",
+                    "displayName": "Day"
+                  },
+                  {
+                    "fieldName": "bookings",
+                    "displayName": "Bookings"
+                  },
+                  {
+                    "fieldName": "confirmed",
+                    "displayName": "Confirmed"
+                  },
+                  {
+                    "fieldName": "failed",
+                    "displayName": "Failed"
+                  },
+                  {
+                    "fieldName": "pending",
+                    "displayName": "Pending"
+                  },
+                  {
+                    "fieldName": "tickets_sold",
+                    "displayName": "Tickets"
+                  },
+                  {
+                    "fieldName": "revenue",
+                    "displayName": "Revenue"
+                  },
+                  {
+                    "fieldName": "confirmed_pct",
+                    "displayName": "Confirmed %"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Daily KPIs"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 15,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "occupancy-per-show",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "occupancy",
+                  "fields": [
+                    {
+                      "name": "show_date",
+                      "expression": "`show_date`"
+                    },
+                    {
+                      "name": "starts_at",
+                      "expression": "`starts_at`"
+                    },
+                    {
+                      "name": "movie_title",
+                      "expression": "`movie_title`"
+                    },
+                    {
+                      "name": "hall_id",
+                      "expression": "`hall_id`"
+                    },
+                    {
+                      "name": "capacity",
+                      "expression": "`capacity`"
+                    },
+                    {
+                      "name": "seats_sold",
+                      "expression": "`seats_sold`"
+                    },
+                    {
+                      "name": "occupancy_pct",
+                      "expression": "`occupancy_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "show_date",
+                    "displayName": "Date"
+                  },
+                  {
+                    "fieldName": "starts_at",
+                    "displayName": "Starts at"
+                  },
+                  {
+                    "fieldName": "movie_title",
+                    "displayName": "Movie"
+                  },
+                  {
+                    "fieldName": "hall_id",
+                    "displayName": "Hall"
+                  },
+                  {
+                    "fieldName": "capacity",
+                    "displayName": "Capacity"
+                  },
+                  {
+                    "fieldName": "seats_sold",
+                    "displayName": "Sold"
+                  },
+                  {
+                    "fieldName": "occupancy_pct",
+                    "displayName": "Occupancy %"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Occupancy per show"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 21,
+            "width": 6,
+            "height": 8
+          }
         }
       ]
     }
