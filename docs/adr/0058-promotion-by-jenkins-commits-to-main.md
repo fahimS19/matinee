@@ -22,3 +22,4 @@
   - While the build waits for approval it keeps an executor and the next `services` build queues behind it.
   - Promotion only follows a push. If a build stops after the push (DEV not healthy in time, smoke test failed, approval timed out, or the Git push lost a race with another commit), a re-run finds the tag already in ECR and promotes nothing. Then set the tag in the overlay by hand with a `refs #<ticket> deploy dev|prod …` commit, which is the same change Jenkins makes.
   - If `main` gets branch protection later, (a) needs a bypass for the deploy key, or the decision moves to (b).
+- **Changed by ADR-074 (23 Dec 2026):** the DEV wait stops at once, as a failed build with the reason, when an Application stays `Degraded` for 3 checks; a timeout also fails the build with the last state. For the CronJob components, "Synced and Healthy at the DEV commit" is the proof.

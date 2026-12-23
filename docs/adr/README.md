@@ -61,10 +61,10 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 055 | [Skip k3s's own Gateway API CRD chart; install-k3s.sh keeps installing the CRDs](0055-skip-the-k3s-gateway-api-crd-chart.md) | Accepted |
 | 056 | [Scheduled start and stop of the PROD server with EventBridge Scheduler](0056-scheduled-start-stop-with-eventbridge-scheduler.md) | Accepted |
 | 057 | [One Jenkins job on main for all components, every check in a pinned container](0057-one-main-only-jenkins-job-and-checks-in-pinned-containers.md) | Accepted |
-| 058 | [Promotion: Jenkins commits the tags straight to main, waits on Argo CD, one approval](0058-promotion-by-jenkins-commits-to-main.md) | Accepted (re-run of a stopped promotion: ADR-067) |
+| 058 | [Promotion: Jenkins commits the tags straight to main, waits on Argo CD, one approval](0058-promotion-by-jenkins-commits-to-main.md) | Accepted (re-run of a stopped promotion: ADR-067; DEV wait changed by ADR-074) |
 | 059 | [PROD logs: Fluent Bit chart to CloudWatch Logs, groups made by Terraform](0059-fluent-bit-to-cloudwatch-logs-in-prod.md) | Proposed |
 | 060 | [Monitoring: the plain "prometheus" chart in both clusters instead of kube-prometheus-stack](0060-plain-prometheus-chart-in-both-clusters.md) | Proposed (replaces the stack choice of ADR-021) |
-| 061 | [Canary: HTTPRoute weights by the Gateway API plugin, Prometheus checks per step](0061-canary-traffic-by-gateway-api-plugin-and-prometheus-analysis.md) | Proposed (implements ADR-017) |
+| 061 | [Canary: HTTPRoute weights by the Gateway API plugin, Prometheus checks per step](0061-canary-traffic-by-gateway-api-plugin-and-prometheus-analysis.md) | Proposed (implements ADR-017; error tolerance added by ADR-074) |
 | 062 | [Alerts: rules in the chart's rule file, SNS receiver with the instance role, Mailpit in DEV](0062-alert-rules-as-chart-files-sns-receiver-by-instance-role.md) | Proposed (implements ADR-022) |
 | 063 | [SLOs: Sloth-generated rules in a values file, 7-day windows, 7-day retention](0063-slo-rules-generated-by-sloth-into-a-values-file.md) | Proposed (implements ADR-060 for SLOs) |
 | 064 | [Watchdog: two CloudWatch status-check alarms, recover and reboot, email by SNS](0064-cloudwatch-watchdog-recover-and-reboot-alarms.md) | Proposed (implements ADR-022 for the server) |
@@ -77,3 +77,4 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 071 | [NetworkPolicies per component next to the namespaces; Pod Security "restricted" enforced](0071-network-policies-per-component-and-pss-restricted-enforced.md) | Proposed |
 | 072 | [A restore is a Job made from a suspended CronJob `restore`, labelled as the backup](0072-restore-is-a-suspended-cronjob-labelled-backup.md) | Proposed (changes the restore command of ADR-070) |
 | 073 | [The outbox relay locks its batch with `FOR UPDATE SKIP LOCKED`](0073-outbox-relay-locks-its-batch-with-skip-locked.md) | Accepted (changes the two-replica point of ADR-038) |
+| 074 | [The DEV gate stops with the reason, and the canary check rides out a Prometheus outage](0074-dev-gate-fails-fast-and-canary-tolerates-prometheus-errors.md) | Accepted (changes the DEV wait of ADR-058 and the analysis of ADR-061) |

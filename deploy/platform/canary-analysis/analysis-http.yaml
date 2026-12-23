@@ -10,6 +10,12 @@
 # failureLimit 1: one bad measurement can be noise; the second aborts the
 # release, and Argo Rollouts sends all traffic back to the stable pods.
 #
+# consecutiveErrorLimit 10 (ADR-074): an error is "Prometheus did not answer",
+# not a bad measurement. With the default of 4, Prometheus restarting for 2 min
+# aborted a good release in DEV (build #59). Errors do not count towards
+# count, so the check waits up to 10 × 30 s = 5 min for Prometheus and then
+# measures as usual; a bad value still aborts at once (failureLimit).
+#
 # Minimum sample: with fewer than 20 canary requests in the last 2 min there
 # is too little data to judge (one stray 503 in 5 requests would read as
 # 20 %), so the query returns 0 and the measurement passes. In PromQL:
@@ -32,6 +38,7 @@ spec:
       interval: 30s
       count: 3
       failureLimit: 1
+      consecutiveErrorLimit: 10
       successCondition: result[0] <= 0.05
       provider:
         prometheus:
@@ -57,6 +64,7 @@ spec:
       interval: 30s
       count: 3
       failureLimit: 1
+      consecutiveErrorLimit: 10
       successCondition: result[0] <= 2.5
       provider:
         prometheus:
