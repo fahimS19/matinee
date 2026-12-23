@@ -2,8 +2,9 @@
 # traffic: it consumes booking.confirmed from RabbitMQ, and the canary pod takes
 # its share of messages next to the stable pod. So the check is on its own
 # counter notifications_total{result}: the share of messages that failed
-# (sent, duplicate and rejected are normal results). Same timing, 5 % limit
-# and 20-message minimum sample as http-canary (see analysis-http.yaml).
+# (sent, duplicate and rejected are normal results). Same timing, 5 % limit,
+# 20-message minimum sample and Prometheus error tolerance
+# (consecutiveErrorLimit 10, ADR-074) as http-canary (see analysis-http.yaml).
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
@@ -18,6 +19,7 @@ spec:
       interval: 30s
       count: 3
       failureLimit: 1
+      consecutiveErrorLimit: 10
       successCondition: result[0] <= 0.05
       provider:
         prometheus:

@@ -1,0 +1,28 @@
+# ADR-074 The DEV gate stops with the reason, and the canary check rides out a Prometheus outage
+
+- **Problem:** No build that made a new image passed the DEV gate on its first try. Every one ended ABORTED after the 15-minute wait of ADR-058, each time for a different reason that the build log did not show:
+  - #41, #42 (21 Dec): the DEV ECR pull token had expired, so the new pods could not pull (fixed then by renewing the token before each deploy).
+  - #43 (21 Dec): every service was healthy, but the wait for the data-generator CronJob could not end. Argo CD lists only the images of pods it has seen, so it still showed the last run's old image until the next schedule (every 30 min).
+  - #59 (23 Dec): the booking-svc canary was aborted. Right after the image build and Trivy scan the DEV VM was overloaded, and Prometheus dropped out of its Service. The analysis got "connection refused" five times in a row, more than the default `consecutiveErrorLimit` of 4, so the AnalysisRun ended in Error.
+  - #60: started by Jenkins' own DEV commit, it waited on the Rollout that #59 had seen aborted. An aborted Rollout stays Degraded until someone retries it.
+- **Options:**
+  - (a) Longer waits.
+  - (b) Give Jenkins write access in DEV, so it can retry an aborted Rollout itself.
+  - (c) Make the wait end at once on a state that cannot heal, with the reason, and fix the two checks that waited for the wrong thing.
+- **Decision:** (c).
+  - Jenkins (`ci/pipelines/services.Jenkinsfile`, Deploy to DEV):
+    - It stops as soon as an Application is `Degraded` for 3 checks in a row (~45 s). The build fails (not ABORTED) and prints the Argo CD state, the commands that show why, and the retry command.
+    - A timeout after 15 min also fails the build with the last state.
+    - For the CronJob components (data-generator, data-export), "Synced and Healthy at the DEV commit" is the proof; a pod with the new image is no longer awaited.
+  - Canary analysis (`deploy/platform/canary-analysis`): `consecutiveErrorLimit: 10` on every metric.
+  - Runbook §11: how to find the reason and retry an aborted canary in DEV.
+- **Why:**
+  - A Degraded Application (aborted canary, pods that cannot start) does not heal by waiting, so the full wait only hid the cause. Three checks keep a one-off Degraded reading from failing a build.
+  - An analysis error means "Prometheus did not answer", not "the release is bad". In Argo Rollouts an errored measurement does not count towards `count`. With 10, the check waits up to 10 × 30 s = 5 min for Prometheus and then measures as usual. A bad value still aborts at the second measurement (`failureLimit: 1`, unchanged), so the protection of ADR-061 stays as it was.
+  - (b) breaks ADR-058's rule that Jenkins only reads the cluster, and a retry without a human hides a real problem. (a) makes every failure slower.
+- **Consequences:**
+  - A broken DEV deploy fails in about a minute with its reason, instead of 15 minutes of silence.
+  - An aborted canary still needs one command on the DEV VM before the re-run (runbook §11). This is on purpose: someone looks first.
+  - A canary step can take up to about 6.5 min instead of 1.5 min while Prometheus is down. This applies in PROD too, where it also stops a Prometheus restart from aborting a good release.
+  - The load on the DEV VM is unchanged: Jenkins builds, Trivy and k3s share 4 vCPUs (ADR-015, ADR-046). The change makes the gate tolerate that load; it does not remove it.
+  - Changes the wait of ADR-058 and the analysis settings of ADR-061.

@@ -117,6 +117,10 @@ def smokeTests = [
   'booking-svc': [path: '/api/booking/bookings', code: '401'],
 ]
 
+// Components that are CronJobs: their pods run only when the schedule fires,
+// so the DEV wait cannot expect a pod with the new image (see Deploy to DEV).
+def cronJobs = ['data-generator', 'data-export']
+
 // GitHub's SSH host key, the same one casc.yaml pins for Jenkins' own checkout.
 def githubHostKey = 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl'
 
@@ -342,23 +346,48 @@ pipeline {
 
           def devCommit = commitTags('dev', releases, githubHostKey)
 
-          // Argo CD polls Git every ~3 min. Done when each Application runs the
-          // new image and is Synced and Healthy (a Rollout is Healthy only once
-          // all its pods run the new version). Argo CD lists only images of pods
-          // it has seen, so a CronJob that has not run yet (data-export is
-          // suspended in DEV) lists none; then "Synced to the commit with the
-          // new tag" is the proof.
-          timeout(time: 15, unit: 'MINUTES') {
-            for (r in releases) {
-              def wanted = "trainee-30246-matinee-ecr-${r.name}:${r.tag}"
-              def noPodsYet = "Synced Healthy ${devCommit}".toString()
-              waitUntil(initialRecurrencePeriod: 15000, quiet: true) {
-                def state = sh(returnStdout: true, script:
-                  "kubectl -n argocd get application ${r.name} -o jsonpath='{.status.sync.status} {.status.health.status} {.status.sync.revision} {.status.summary.images}'").trim()
-                return state.startsWith('Synced Healthy ') && (state.contains(wanted) || state == noPodsYet)
-              }
-              echo "${r.name}: DEV runs ${r.tag}, Synced and Healthy"
+          // Argo CD polls Git every ~3 min. Done when each Application is Synced
+          // and Healthy and runs the new image (a Rollout is Healthy only once
+          // all its pods run the new version). Argo CD lists only the images of
+          // pods it has seen, so for a CronJob it shows the last run's image, or
+          // none (data-export is suspended in DEV) until the schedule fires
+          // (build #43 waited 15 min on data-generator's old image). For those,
+          // "Synced and Healthy at the commit with the new tag" is the proof.
+          //
+          // The wait stops early when an Application stays Degraded for 3
+          // checks in a row (~45 s): an aborted canary (build #59) or pods that
+          // cannot start (build #41) never heal by themselves, so waiting the
+          // full 15 min only hides the reason. Both ways end as a failed build
+          // with the last state and the commands to look further (ADR-074).
+          def deadline = System.currentTimeMillis() + 15 * 60 * 1000
+          for (r in releases) {
+            def wanted = "trainee-30246-matinee-ecr-${r.name}:${r.tag}"
+            def atDevCommit = "Synced Healthy ${devCommit}".toString()
+            def state = ''
+            def degradedChecks = 0
+            def ok = false
+            waitUntil(initialRecurrencePeriod: 15000, quiet: true) {
+              state = sh(returnStdout: true, script:
+                "kubectl -n argocd get application ${r.name} -o jsonpath='{.status.sync.status} {.status.health.status} {.status.sync.revision} {.status.summary.images}'").trim()
+              def parts = state.tokenize(' ')   // sync, health, revision, images
+              degradedChecks = (parts.size() > 1 && parts[1] == 'Degraded') ? degradedChecks + 1 : 0
+              ok = state.startsWith('Synced Healthy ') &&
+                   (state.contains(wanted) || (cronJobs.contains(r.name) && state.startsWith(atDevCommit)))
+              return ok || degradedChecks >= 3 || System.currentTimeMillis() > deadline
             }
+            if (!ok && degradedChecks >= 3) {
+              error("""${r.name} is Degraded in DEV, so ${r.tag} is not released (Argo CD: ${state}).
+It does not heal by itself. On the DEV VM, see why:
+  sudo k3s kubectl -n matinee get rollout,cronjob,pods -l app.kubernetes.io/name=${r.name}
+  sudo k3s kubectl -n matinee get rollout ${r.name} -o jsonpath='{.status.message}'
+After fixing the cause, retry an aborted canary, then press Build Now (runbook §11):
+  sudo k3s kubectl -n matinee patch rollout ${r.name} --subresource=status --type=merge -p '{"status":{"abort":false}}'""")
+            }
+            if (!ok) {
+              error("${r.name}: not Synced and Healthy on ${r.tag} in DEV after 15 min (Argo CD: ${state}). " +
+                    "Press Build Now once it is: the re-run finds the image in ECR and promotes it.")
+            }
+            echo "${r.name}: DEV runs ${r.tag}, Synced and Healthy"
           }
 
           // A few tries: the gateway may need a moment to see the new pods.

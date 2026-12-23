@@ -3,7 +3,7 @@
 How to run the platform day to day. Architecture and decisions: `ARCHITECTURE.md`, `adr/`.
 
 Sections 1–8 are written with #661197 (access, start/stop, public IP, deploy and roll back, rebuild,
-dashboards and logs, alerts, service level, secret rotation). Section 9 is written with #661194, section 10 with #661188.
+dashboards and logs, alerts, service level, secret rotation). Section 9 is written with #661194, section 10 with #661188, section 11 with #664523.
 
 ## 9. The daily data job
 
@@ -110,3 +110,37 @@ switch, 20 e-tickets (`07-recovery.md` §3.1).
 
 A data store pod (`postgres-0`, `rabbitmq-0`) needs none of this: deleted, it is made again by its StatefulSet in
 seconds.
+
+## 11. A release stops in DEV
+
+The `services` build fails in "Deploy to DEV" when an Argo CD Application stays `Degraded` for about 45 s, or is
+not Synced and Healthy on the new image after 15 min (ADR-074). PROD is not touched: the PROD overlay changes only
+after the approval. The log names the component (`<svc>`) and its last Argo CD state. DEV VM shell
+(`vagrant ssh` from `infra/dev-vm`), `k` = `sudo k3s kubectl`:
+
+```bash
+k -n matinee get rollout,cronjob,pods -l app.kubernetes.io/name=<svc>
+k -n matinee get rollout <svc> -o jsonpath='{.status.message}{"\n"}'
+k -n matinee get analysisrun --sort-by=.metadata.creationTimestamp | tail -3
+```
+
+| What you see | Cause | Do |
+|---|---|---|
+| Rollout `Degraded`, message `RolloutAborted … analysis … Error … connection refused` | Prometheus did not answer during the canary check (more than 10 tries, ~5 min) | `k -n monitoring get pods`; when `prometheus-server` is Ready, retry (below) |
+| Rollout `Degraded`, message `RolloutAborted … Failed` | The canary was too slow or gave too many 5xx: the release is bad | Fix the code; a new commit makes a new image. Do not retry |
+| Pods `ImagePullBackOff` | The DEV ECR pull token expired | Run the Jenkins job `refresh-ecr-pull-secret`, then retry |
+| Pods `CrashLoopBackOff` | The new version does not start | `k -n matinee logs <pod> --previous`; fix the code |
+
+Retry an aborted canary (the same as `kubectl argo rollouts retry`; the plugin is not installed on the VM). The
+canary starts again from 20 %:
+
+```bash
+k -n matinee patch rollout <svc> --subresource=status --type=merge -p '{"status":{"abort":false}}'
+watch -n 15 "sudo k3s kubectl -n argocd get application <svc> -o jsonpath='{.status.sync.status} {.status.health.status} {.status.summary.images}'"
+```
+
+When it shows `Synced Healthy` with the new tag, press **Build Now** on `services`. The re-run builds nothing (the
+image is already in ECR), finds DEV healthy, smoke-tests it and asks for the PROD approval (ADR-067).
+
+First seen 23 Dec (#664523): build #59 aborted the booking-svc canary because Prometheus restarted under the load
+of the image build; build #60 then waited on the aborted Rollout.
