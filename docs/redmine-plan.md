@@ -756,7 +756,7 @@ Done when: All documents below are pushed and linked from the checkpoint 4 evide
 
 #### Task 1 — Write the cost report · #661196
 
-`Task 1 · parent: Epic 4 › Story 4 · 23 Dec → 23 Dec · 1 h`
+`Task 1 · parent: Epic 4 › Story 4 · 23 Dec → 24 Dec · 1 h`
 
 ```text
 Goal: Cost known now and per month, and how it is kept low.
