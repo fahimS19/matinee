@@ -22,7 +22,7 @@ locals {
 
 resource "aws_cloudwatch_metric_alarm" "system_check" {
   alarm_name        = "${local.prefix}-alarm-ec2-system"
-  alarm_description = "PROD server failed the AWS system status check for 2 minutes: recover it to a healthy host and email the alerts topic."
+  alarm_description = "PROD server failed the AWS system status check for 2 minutes: recover it to a healthy host and email the alerts topic. Runbook: https://github.com/fahimS19/matinee/blob/main/docs/06-runbook.md#713-ec2-system-check-alarm"
 
   namespace   = "AWS/EC2"
   metric_name = "StatusCheckFailed_System"
@@ -47,7 +47,7 @@ resource "aws_cloudwatch_metric_alarm" "system_check" {
 
 resource "aws_cloudwatch_metric_alarm" "instance_check" {
   alarm_name        = "${local.prefix}-alarm-ec2-instance"
-  alarm_description = "PROD server failed the instance status check for 3 minutes: reboot it and email the alerts topic."
+  alarm_description = "PROD server failed the instance status check for 3 minutes: reboot it and email the alerts topic. Runbook: https://github.com/fahimS19/matinee/blob/main/docs/06-runbook.md#714-ec2-instance-check-alarm"
 
   namespace   = "AWS/EC2"
   metric_name = "StatusCheckFailed_Instance"

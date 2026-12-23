@@ -34,6 +34,7 @@ slos:
       name: BookingApiErrorBudgetBurn
       annotations:
         summary: "booking API is failing too many requests (5xx), error budget burning fast"
+        runbook_url: "https://github.com/fahimS19/matinee/blob/main/docs/06-runbook.md#711-bookingapierrorbudgetburn"
       page_alert:
         labels: { severity: critical }
       ticket_alert:
@@ -59,6 +60,7 @@ slos:
       name: BookingApiLatencyBudgetBurn
       annotations:
         summary: "booking API is too slow (over 500 ms) too often, latency budget burning fast"
+        runbook_url: "https://github.com/fahimS19/matinee/blob/main/docs/06-runbook.md#712-bookingapilatencybudgetburn"
       page_alert:
         labels: { severity: critical }
       ticket_alert:

@@ -37,12 +37,12 @@ export AWS_SHARED_CREDENTIALS_FILE=/mnt/c/Users/BJIT/.aws/credentials AWS_CONFIG
 Then, in a second WSL terminal:
 
 ```bash
-aws ssm start-session --region us-east-1 --target i-03430d8f40e292bbb \
+aws ssm start-session --region us-east-1 --target <instance-id> \
   --document-name AWS-StartPortForwardingSession \
   --parameters portNumber=30090,localPortNumber=9091
 ```
 
-30090 is the node port of the PROD `prometheus-server` Service (`deploy/platform/monitoring/prometheus-values-prod.yaml`). The academy policy allows only this document (a port on the server itself), not `AWS-StartPortForwardingSessionToRemoteHost`. The instance ID changes after a rebuild (`terraform output instance_id`).
+30090 is the node port of the PROD `prometheus-server` Service (`deploy/platform/monitoring/prometheus-values-prod.yaml`). The academy policy allows only this document (a port on the server itself), not `AWS-StartPortForwardingSessionToRemoteHost`. The instance ID changes after a rebuild: look it up as in `docs/06-runbook.md` §1.1 (or `terraform output instance_id`).
 
 ## Check
 
