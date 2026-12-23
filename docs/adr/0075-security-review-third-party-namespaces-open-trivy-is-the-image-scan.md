@@ -1,0 +1,22 @@
+# ADR-075 Security review: third-party namespaces stay open; Trivy, not ECR, is the image scan
+
+- **Problem:**
+  - #661191 reviewed IAM, secrets and image scans in PROD on 23 Dec. Everything checked matched the design (IAM, `terraform plan`, security group, buckets, SSM, gitleaks over the whole history, Trivy on the PROD tags), except two points that need a decision.
+  - ECR scan on push never ran. Each repository has `scanOnPush: true` (`infra/terraform/prod/ecr.tf`), but the account's registry scanning configuration (`BASIC`, no rules) takes precedence over that repository setting, so no image in our repositories has an ECR scan (`ScanNotFoundException` for `booking-svc:4d42bf1`). ADR-019 and ADR-066 counted on it.
+  - ADR-071 fenced only `matinee` and `data` and left the third-party namespaces to this review. In PROD `argocd` has the chart's own 4 NetworkPolicies; `argo-rollouts`, `kube-system`, `monitoring`, `platform` and `default` have none. A pod there can reach the instance metadata service (IMDSv2 hop limit 2, ADR-053) and so use `role-ec2`: read every `/trainee-30246/matinee/*` parameter, pull images, write backups, publish alerts.
+- **Options:**
+  - ECR: (a) add a registry scanning rule in Terraform; (b) keep the Jenkins Trivy gate (ADR-066) as the image scan and re-run Trivy on the PROD tags by hand before a release; (c) a scheduled Jenkins job that re-scans the PROD tags.
+  - Third-party namespaces: (d) write NetworkPolicies for each chart now; (e) leave them open and record the risk.
+- **Decision:** (b) and (e).
+  - Trivy in Jenkins stays the scan that stops an image (fixable HIGH/CRITICAL, ADR-066). Before a release, the PROD tags are scanned again from the laptop with the same pinned Trivy image (`--scanners vuln,secret`); the command is in the #661191 note. 23 Dec: all 8 PROD images clean.
+  - `scan_on_push = true` stays in `ecr.tf` (it does no harm and takes effect if the account setting is ever changed); the docs no longer claim ECR scans our images.
+  - The third-party namespaces stay open.
+- **Why:**
+  - (a): the registry scanning configuration belongs to the whole academy account, shared with the other trainees; one rule from us changes the scanning of their repositories too. It is not ours to change.
+  - (c) adds a job and a schedule the day before the freeze; a scan by hand before the v1.0.0 release covers the time that is left.
+  - (d): Argo CD, Argo Rollouts, External Secrets, Prometheus and Traefik each talk to the Kubernetes API, webhooks or the internet in ways their charts define and change. A wrong policy breaks deploys, secrets or alerts for every app, which is a bigger risk on 24 Dec than the one it removes.
+  - (e) is acceptable because nothing in those namespaces is reachable from outside: the security group lets in only 80 and 443, which reach Traefik; the Prometheus node port 30090 is closed by the same group (ADR-060); the Kubernetes API, Argo CD and Prometheus are reached through SSM only (ADR-030). Their images come from pinned charts we install, not from users. External Secrets needs the metadata service to read SSM, so blocking it would need per-pod rules in `platform` anyway.
+- **Consequences:**
+  - A CVE published after an image was built is found only when Trivy runs again: at the next build of that service, or by the scan by hand before a release.
+  - A compromised pod in a third-party namespace could read the app secrets through `role-ec2`. Our own pods cannot: in `matinee` and `data` only the backup and data-export Jobs may reach the metadata service (ADR-071).
+  - Changes the "scan on push" part of ADR-019 and ADR-066; completes the open point of ADR-071.

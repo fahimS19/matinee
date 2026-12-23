@@ -19,6 +19,8 @@ resource "aws_ecr_repository" "app" {
   name                 = "${local.prefix}-ecr-${each.key}"
   image_tag_mutability = "IMMUTABLE"
 
+  # The account's registry scanning setting (BASIC, no rules) takes precedence,
+  # so ECR does not scan these images; Trivy in Jenkins does (ADR-075).
   image_scanning_configuration {
     scan_on_push = true
   }

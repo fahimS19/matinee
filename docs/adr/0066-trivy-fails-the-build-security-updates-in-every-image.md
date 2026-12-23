@@ -32,3 +32,4 @@
   - Images already in ECR are not scanned again by Jenkins; ECR scan on push still lists them.
   - ADR-057 stays Accepted except its Trivy line (report only), which this record replaces.
   - Proven 21 Dec: build #39 stopped on data-generator (16 HIGH); after the image fixes all 8 `25f6afe` images passed with 0 fixable HIGH/CRITICAL (builds #40, #41) and run in DEV and PROD.
+- **Changed by ADR-075 (23 Dec 2026):** ECR scan on push does not list them: no image in our repositories has an ECR scan (the account's registry setting takes precedence). The PROD tags are scanned again from the laptop with the same pinned Trivy before a release; 23 Dec: all 8 clean.
