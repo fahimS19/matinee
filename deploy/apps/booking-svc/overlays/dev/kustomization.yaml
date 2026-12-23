@@ -7,4 +7,4 @@ resources:
 images:
   - name: booking-svc
     newName: 072262450408.dkr.ecr.us-east-1.amazonaws.com/trainee-30246-matinee-ecr-booking-svc
-    newTag: "25f6afe"
+    newTag: "4d42bf1"
