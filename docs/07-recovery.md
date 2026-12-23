@@ -4,7 +4,7 @@ How each failure is recovered, how long it takes and how much data can be lost. 
 Day-to-day steps: `06-runbook.md`.
 
 Sections 1 and 2 (backup and restore procedure, recovery plan per scenario) and the restore drills in section 3
-are written with #661198. Section 3.1 is written with #661188.
+are written with #661198. Section 3.1 is written with #661188; the re-test after the fixes with #664523.
 
 ## 3. Test report
 
@@ -40,6 +40,18 @@ Found:
   the last hour) was emailed again.
 - The 09:00 scheduled generator run on 23 Dec failed: it started while the server was still starting.
 - A pod `rabbitmq-import-definitions-…` left in Error by the 22 Dec rebuild (its retry Completed); harmless.
+- Two faults in booking-svc, fixed the same day (below): the seat map answered 500 instead of 503 while
+  PostgreSQL was down (test 2), and both booking-svc pods sent the same outbox rows (test 3: 38 messages for 20
+  bookings; notification-svc dropped the copies by `eventId`, so no extra e-ticket was sent).
+
+Fixed and re-tested (23 Dec 16:43–16:54, PROD, #664523): `booking-svc:4d42bf1` released through Jenkins build #61
+and the canary (ADR-073 for the outbox; the seat map now answers 503 `DEPENDENCY_UNAVAILABLE` when PostgreSQL or
+Redis is down).
+
+| Re-test | Before the fix | After the fix |
+|---|---|---|
+| Delete `postgres-0` with the probe on the seat map | 18.3 s: 11 × 500, 3 × 503 | 19.2 s (16:47:54 → 16:48:14): 13 × 503, 0 × 500; new pod ready after 13 s |
+| Bookings with both booking-svc pods running the relay | the same rows sent by both pods | `fx-outbox-2`: 5 `event published` lines from the two pods, 0 event IDs sent twice, 5 rows published, 0 waiting |
 
 How to repeat (PROD shell, `k` = `sudo k3s kubectl`; laptop for the reboot):
 

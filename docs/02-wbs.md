@@ -106,11 +106,11 @@ Estimates are in hours and are set on Tasks only; every working day is planned a
 
 | WBS | Story / Task | MH | Est. | Redmine |
 |---|---|---|---|---|
-| **4.1** | **Data is protected and failures are rehearsed** | 6 | 13 | #661185 |
+| **4.1** | **Data is protected and failures are rehearsed** | 6 | 12 | #661185 |
 | 4.1.1 | Back up the databases to S3 | 6 | 4 | #661186 |
 | 4.1.2 | Restore a database and time a full rebuild | 6 | 4 | #661187 |
 | 4.1.3 | Run the failure tests and record the results | 6 | 3 | #661188 |
-| 4.1.4 | Fix the booking-svc faults found by the failure tests and release the fix (added 23 Dec) | 6 | 2 | #664523 |
+| 4.1.4 | Fix the booking-svc faults found by the failure tests and release the fix (added 23 Dec) | 6 | 1 | #664523 |
 | **4.2** | **The platform is secure** | 7 | 6 | #661189 |
 | 4.2.1 | Lock down traffic with NetworkPolicies and Pod Security | 7 | 4 | #661190 |
 | 4.2.2 | Review IAM, secrets and image scans | 7 | 2 | #661191 |
@@ -125,7 +125,7 @@ Estimates are in hours and are set on Tasks only; every working day is planned a
 | **4.5** | **The final release is frozen and declared** | All | 3 | #661200 |
 | 4.5.1 | Re-check every must-have in PROD and fix what broke | All | 1 | #661201 |
 | 4.5.2 | Tag v1.0.0 and write the release declaration | All | 2 | #661202 |
-| | **W4 total** | | **34** | #661184 |
+| | **W4 total** | | **33** | #661184 |
 
 ## 5 W5 Present and hand over
 
@@ -143,9 +143,9 @@ Estimates are in hours and are set on Tasks only; every working day is planned a
 | 1 W1 | 4 | 18 | 9.08 h |
 | 2 W2 | 3 | 11 | 37 h |
 | 3 W3 | 4 | 11 | 32 h |
-| 4 W4 | 5 | 14 | 34 h |
+| 4 W4 | 5 | 14 | 33 h |
 | 5 W5 | 1 | 2 | 3 h |
-| **All** | **17** | **56** | **115.08 h** |
+| **All** | **17** | **56** | **114.08 h** |
 
 Recurring work, logged on the week's Epic rather than as tasks: daily Redmine updates, cost checks twice a week (Cost Explorer, `Owner = trainee-30246`), and stopping the server every evening and before weekends and holidays (by hand until the schedule exists on 18 Dec).
 
