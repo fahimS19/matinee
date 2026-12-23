@@ -3,7 +3,7 @@
 How to run the platform day to day. Architecture and decisions: `ARCHITECTURE.md`, `adr/`.
 
 Sections 1–8 are written with #661197 (access, start/stop, public IP, deploy and roll back, rebuild,
-dashboards and logs, alerts, service level, secret rotation). Section 9 is written with #661194.
+dashboards and logs, alerts, service level, secret rotation). Section 9 is written with #661194, section 10 with #661188.
 
 ## 9. The daily data job
 
@@ -77,3 +77,36 @@ derived table is created again by the job.
 
 Proven 22 Dec (#661194): 9 tables dropped, 4 days (15, 17, 18, 21 Dec) rebuilt by four UI runs in 3 min 42 s of job time (06:10–06:17 UTC); all five
 silver and gold tables identical to before (320 bookings, 44 shows, 24 + 44 + 4 gold rows, 0 differences). The same evening the 18:00 export added 22 Dec (run 828427082762375, 1 min 23 s). If the dashboard still shows old numbers after a run, click Refresh: it keeps cached query results until then.
+
+## 10. Stop a service on purpose
+
+Argo CD self-heal undoes a hand change within seconds, on the service's Application and on `root` (made by
+`infra/bootstrap/install-argocd.sh`, not from Git; it puts the child Application back). To keep a service
+stopped, for a test or maintenance, switch auto-sync off on both first. PROD shell, `k` = `sudo k3s kubectl`;
+`<svc>` is the Application and Rollout name, e.g. `notification-svc`.
+
+```bash
+k -n argocd patch application root --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}'
+k -n argocd patch application <svc> --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}'
+k -n matinee scale rollout <svc> --replicas=0
+k -n argocd get applications root <svc> -o custom-columns=NAME:.metadata.name,AUTO:.spec.syncPolicy.automated
+```
+
+`AUTO` shows `<none>` for both. While auto-sync is off, Git changes to that service and to any Application do
+not reach PROD, so switch it back on the same day. Expect `ServiceNotServing` after 2 min; for notification-svc
+the events wait in `notification.booking-confirmed` (`QueueGrowing` above 20 ready) and bookings carry on.
+
+Start it again: switch `root`'s auto-sync back on. `root` puts the child Application back from Git (auto-sync
+on), and the child puts the Rollout back to its replica count. Waiting events are delivered in seconds.
+
+```bash
+k -n argocd patch application root --type merge -p '{"spec":{"syncPolicy":{"automated":{"prune":true,"selfHeal":true}}}}'
+k -n argocd get applications root <svc>            # Synced, Healthy
+k -n data exec rabbitmq-0 -- rabbitmqctl -q list_queues name messages_ready messages_unacknowledged
+```
+
+Tested 23 Dec (#661188): notification-svc stopped 10 min, 20 bookings in that time, queue empty 38 s after the
+switch, 20 e-tickets (`07-recovery.md` §3.1).
+
+A data store pod (`postgres-0`, `rabbitmq-0`) needs none of this: deleted, it is made again by its StatefulSet in
+seconds.
