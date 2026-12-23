@@ -34,6 +34,7 @@ alertmanager:
               {{ range .Alerts }}{{ .Status | toUpper }}: {{ .Labels.alertname }} ({{ .Labels.severity }})
               {{ .Annotations.summary }}
               {{ .Annotations.description }}
+              Runbook: {{ .Annotations.runbook_url }}
               Since: {{ .StartsAt.Format "2006-01-02 15:04:05 MST" }}
               Labels: {{ range .Labels.SortedPairs }}{{ .Name }}={{ .Value }} {{ end }}
 

@@ -15,7 +15,7 @@ The PROD stack: network (#661148), server, volumes and IAM roles (#661149), ECR 
 | `scheduler.tf` | group `-schedgroup-main` (tagged) and the schedules `-sched-start` 09:00 on the listed working days only (21–24 and 28–29 Dec 2026, no holiday, ADR-069) / `-sched-stop` 19:00 Mon–Fri, Asia/Dhaka, calling `ec2:StartInstances` / `StopInstances` as `role-scheduler` (ADR-056); times are the variables `start_cron` / `stop_cron` |
 | `logs.tf` | CloudWatch log groups `/trainee-30246/matinee/<container>` (6 components + `fluent-bit` fallback), 7-day retention; Fluent Bit only writes to them (ADR-059) |
 | `alerts.tf` | SNS topic `-sns-alerts` (Alertmanager and the CloudWatch watchdog) and an `email` subscription to `var.alert_email` (#661176, ADR-062) |
-| `watchdog.tf` | CloudWatch alarms `-alarm-ec2-system` (`StatusCheckFailed_System` ≥ 1 for 2 min → `ec2:recover` + SNS) and `-alarm-ec2-instance` (`StatusCheckFailed_Instance` ≥ 1 for 3 min → `ec2:reboot` + SNS), OK → SNS, missing data = OK (#661178, ADR-064) |
+| `watchdog.tf` | CloudWatch alarms `-alarm-ec2-system` (`StatusCheckFailed_System` ≥ 1 for 2 min → `ec2:recover` + SNS) and `-alarm-ec2-instance` (`StatusCheckFailed_Instance` ≥ 1 for 3 min → `ec2:reboot` + SNS), OK → SNS, missing data = OK (#661178, ADR-064); each description links to its runbook entry (`docs/06-runbook.md` §7.13, §7.14) |
 | `outputs.tf` | VPC, subnet, security group and instance IDs; role ARNs; ECR repository URLs; alerts topic ARN; watchdog alarm names |
 
 The state bucket comes from [state-bootstrap](../state-bootstrap/README.md) and must exist first.

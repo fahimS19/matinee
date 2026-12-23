@@ -190,6 +190,7 @@ serverFiles:
           severity: critical
           sloth_severity: page
         annotations:
+          runbook_url: https://github.com/fahimS19/matinee/blob/main/docs/06-runbook.md#711-bookingapierrorbudgetburn
           summary: booking API is failing too many requests (5xx), error budget burning
             fast
           title: (page) {{$labels.sloth_service}} {{$labels.sloth_slo}} SLO error budget
@@ -211,6 +212,7 @@ serverFiles:
           severity: warning
           sloth_severity: ticket
         annotations:
+          runbook_url: https://github.com/fahimS19/matinee/blob/main/docs/06-runbook.md#711-bookingapierrorbudgetburn
           summary: booking API is failing too many requests (5xx), error budget burning
             fast
           title: (ticket) {{$labels.sloth_service}} {{$labels.sloth_slo}} SLO error budget
@@ -428,6 +430,7 @@ serverFiles:
           severity: critical
           sloth_severity: page
         annotations:
+          runbook_url: https://github.com/fahimS19/matinee/blob/main/docs/06-runbook.md#712-bookingapilatencybudgetburn
           summary: booking API is too slow (over 500 ms) too often, latency budget burning
             fast
           title: (page) {{$labels.sloth_service}} {{$labels.sloth_slo}} SLO error budget
@@ -449,6 +452,7 @@ serverFiles:
           severity: warning
           sloth_severity: ticket
         annotations:
+          runbook_url: https://github.com/fahimS19/matinee/blob/main/docs/06-runbook.md#712-bookingapilatencybudgetburn
           summary: booking API is too slow (over 500 ms) too often, latency budget burning
             fast
           title: (ticket) {{$labels.sloth_service}} {{$labels.sloth_slo}} SLO error budget

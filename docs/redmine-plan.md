@@ -766,7 +766,7 @@ Done when: docs/08-cost-report.md shows actual and monthly cost with a screensho
 
 #### Task 2 — Write the operations runbook · #661197
 
-`Task 2 · parent: Epic 4 › Story 4 · 23 Dec → 23 Dec · 2 h`
+`Task 2 · parent: Epic 4 › Story 4 · 23 Dec → 24 Dec · 2 h`
 
 ```text
 Goal: Another engineer can operate the platform day to day.
@@ -776,7 +776,7 @@ Done when: Every alert rule links to a runbook section, and the steps were follo
 
 #### Task 3 — Write the recovery plan and test report · #661198
 
-`Task 3 · parent: Epic 4 › Story 4 · 24 Dec → 24 Dec · 2 h`
+`Task 3 · parent: Epic 4 › Story 4 · 23 Dec → 24 Dec · 2 h`
 
 ```text
 Goal: The client knows how each failure is recovered, how long it takes and how much data could be lost.

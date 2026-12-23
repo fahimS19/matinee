@@ -83,6 +83,7 @@ serverFiles:
             annotations:
               summary: "{{ $labels.service }} has no running pod that answers"
               description: "No pod of {{ $labels.service }} has answered GET /metrics for 2 minutes."
+              runbook_url: "https://github.com/fahimS19/matinee/blob/main/docs/06-runbook.md#71-servicenotserving"
 
           - alert: PodCrashLooping
             expr: max_over_time(kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff"}[5m]) >= 1
@@ -91,6 +92,7 @@ serverFiles:
             annotations:
               summary: "{{ $labels.namespace }}/{{ $labels.pod }} is crash-looping"
               description: "Container {{ $labels.container }} keeps restarting (CrashLoopBackOff) for 5 minutes."
+              runbook_url: "https://github.com/fahimS19/matinee/blob/main/docs/06-runbook.md#72-podcrashlooping"
 
           # Deployments and StatefulSets: Argo CD, Traefik, Mailpit, the data stores.
           - alert: DeploymentUnavailable
@@ -100,6 +102,7 @@ serverFiles:
             annotations:
               summary: "Deployment {{ $labels.namespace }}/{{ $labels.deployment }} is missing pods"
               description: "Fewer available pods than wanted for 10 minutes."
+              runbook_url: "https://github.com/fahimS19/matinee/blob/main/docs/06-runbook.md#73-deploymentunavailable"
           - alert: StatefulSetUnavailable
             expr: kube_statefulset_status_replicas_ready < kube_statefulset_replicas
             for: 10m
@@ -107,6 +110,7 @@ serverFiles:
             annotations:
               summary: "StatefulSet {{ $labels.namespace }}/{{ $labels.statefulset }} is missing pods"
               description: "Fewer ready pods than wanted for 10 minutes (a data store is down)."
+              runbook_url: "https://github.com/fahimS19/matinee/blob/main/docs/06-runbook.md#74-statefulsetunavailable"
 
           # notification.booking-confirmed.dlq: messages that failed 6 times or were rejected.
           - alert: DeadLetterQueueNotEmpty
@@ -116,6 +120,7 @@ serverFiles:
             annotations:
               summary: "{{ $value }} message(s) in {{ $labels.queue }}"
               description: "A message could not be handled and was dead-lettered. Read it in the RabbitMQ UI."
+              runbook_url: "https://github.com/fahimS19/matinee/blob/main/docs/06-runbook.md#75-deadletterqueuenotempty"
 
           # More than 20 messages waiting and still more than 15 minutes ago:
           # the consumer is down or slower than the producers.
@@ -128,6 +133,7 @@ serverFiles:
             annotations:
               summary: "Queue {{ $labels.queue }} is growing ({{ $value }} ready)"
               description: "Messages are added faster than they are consumed."
+              runbook_url: "https://github.com/fahimS19/matinee/blob/main/docs/06-runbook.md#76-queuegrowing"
 
           - alert: DiskAlmostFull
             expr: 1 - node_filesystem_avail_bytes{fstype=~"ext4|xfs"} / node_filesystem_size_bytes{fstype=~"ext4|xfs"} > 0.80
@@ -136,6 +142,7 @@ serverFiles:
             annotations:
               summary: "Disk {{ $labels.mountpoint }} is {{ $value | humanizePercentage }} full"
               description: "More than 80 % used for 10 minutes."
+              runbook_url: "https://github.com/fahimS19/matinee/blob/main/docs/06-runbook.md#77-diskalmostfull"
 
           - alert: NodeMemoryHigh
             expr: 1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes > 0.90
@@ -144,6 +151,7 @@ serverFiles:
             annotations:
               summary: "Server memory is {{ $value | humanizePercentage }} used"
               description: "More than 90 % of the server's memory used for 10 minutes."
+              runbook_url: "https://github.com/fahimS19/matinee/blob/main/docs/06-runbook.md#78-nodememoryhigh"
 
           # Working set (what the OOM killer counts) against the container's limit.
           - alert: ContainerMemoryNearLimit
@@ -157,6 +165,7 @@ serverFiles:
             annotations:
               summary: "{{ $labels.namespace }}/{{ $labels.pod }} ({{ $labels.container }}) is at {{ $value | humanizePercentage }} of its memory limit"
               description: "Above 90 % of the limit for 10 minutes; the next step is an OOM kill."
+              runbook_url: "https://github.com/fahimS19/matinee/blob/main/docs/06-runbook.md#79-containermemorynearlimit"
 
           # A CronJob keeps its last failed Job, so "failed" alone would stay
           # true for days. Only Jobs started in the last hour count.
@@ -168,6 +177,7 @@ serverFiles:
             annotations:
               summary: "Job {{ $labels.namespace }}/{{ $labels.job_name }} failed"
               description: "Read its pod's log: kubectl -n {{ $labels.namespace }} logs job/{{ $labels.job_name }}"
+              runbook_url: "https://github.com/fahimS19/matinee/blob/main/docs/06-runbook.md#710-jobfailed"
 
 # The chart's default jobs, each switched on or off on purpose.
 scrapeConfigs:
