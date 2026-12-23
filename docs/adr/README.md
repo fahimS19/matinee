@@ -78,3 +78,4 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 072 | [A restore is a Job made from a suspended CronJob `restore`, labelled as the backup](0072-restore-is-a-suspended-cronjob-labelled-backup.md) | Proposed (changes the restore command of ADR-070) |
 | 073 | [The outbox relay locks its batch with `FOR UPDATE SKIP LOCKED`](0073-outbox-relay-locks-its-batch-with-skip-locked.md) | Accepted (changes the two-replica point of ADR-038) |
 | 074 | [The DEV gate stops with the reason, and the canary check rides out a Prometheus outage](0074-dev-gate-fails-fast-and-canary-tolerates-prometheus-errors.md) | Accepted (changes the DEV wait of ADR-058 and the analysis of ADR-061) |
+| 075 | [Security review: third-party namespaces stay open; Trivy, not ECR, is the image scan](0075-security-review-third-party-namespaces-open-trivy-is-the-image-scan.md) | Accepted (changes the scan-on-push part of ADR-019 and ADR-066, completes ADR-071) |

@@ -23,4 +23,5 @@
   - A new component or a new connection needs a policy change in the same PR, or it is silently dropped (a time-out, not an error). The restore Job of #661187 must carry `app.kubernetes.io/name: backup` or get its own policy.
   - k3s's kube-router needs about a second to add a new pod's address to the rules, so a Job that connects in its first second can fail once. The backup Job waits (above); the import Job already retries; the others start slower than that.
   - Test pods in `matinee` and `data` must pass `restricted` (non-root, no privilege escalation, `drop: [ALL]`, RuntimeDefault seccomp), as in the check script.
-  - Third-party namespaces stay open; reviewed in #661191.
+  - Third-party namespaces stay open; reviewed in #661191 (ADR-075).
+- **Completed by ADR-075 (23 Dec 2026):** the #661191 review keeps `argo-rollouts`, `kube-system`, `monitoring` and `platform` open (`argocd` has its chart's own 4 policies). Nothing in them is reachable from outside the server; a pod there can still use `role-ec2` through the metadata service, which is recorded as an accepted risk.
