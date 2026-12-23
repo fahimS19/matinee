@@ -23,8 +23,7 @@ const (
 
 // Store is the outbox access the relay needs; store.Postgres implements it.
 type Store interface {
-	Unpublished(ctx context.Context, limit int) ([]store.OutboxMessage, error)
-	MarkPublished(ctx context.Context, id string) error
+	PublishUnpublished(ctx context.Context, limit int, send func(store.OutboxMessage) error) error
 	CountUnpublished(ctx context.Context) (int, error)
 }
 
@@ -81,30 +80,24 @@ func (r *Relay) Run(ctx context.Context) {
 	}
 }
 
-// PublishPending sends up to one batch of unpublished rows, oldest first, and
-// marks each as published only after RabbitMQ confirmed it. It stops at the
-// first error so the order is kept and the rest wait for the next round.
+// PublishPending sends up to one batch of unpublished rows, oldest first. The
+// store marks each as published only after RabbitMQ confirmed it, and stops
+// at the first error so the order is kept and the rest wait for the next
+// round. The store locks the batch, so two replicas never send the same row
+// at the same time (ADR-073).
 func (r *Relay) PublishPending(ctx context.Context) error {
 	// Connect even when the outbox is empty: it declares the exchange at
 	// startup (so consumers can bind to it) and notices a dropped connection.
 	if err := r.publisher.Connect(); err != nil {
 		return err
 	}
-	msgs, err := r.store.Unpublished(ctx, batchSize)
-	if err != nil {
-		return err
-	}
-	for _, m := range msgs {
+	return r.store.PublishUnpublished(ctx, batchSize, func(m store.OutboxMessage) error {
 		pubCtx, cancel := context.WithTimeout(ctx, publishTimeout)
-		err := r.publisher.Publish(pubCtx, m.RoutingKey, m.ID, m.Payload)
-		cancel()
-		if err != nil {
+		defer cancel()
+		if err := r.publisher.Publish(pubCtx, m.RoutingKey, m.ID, m.Payload); err != nil {
 			return err
 		}
-		if err := r.store.MarkPublished(ctx, m.ID); err != nil {
-			return err // the message was sent; it will be sent once more (at-least-once)
-		}
 		r.logger.Info("event published", "event_id", m.ID, "routing_key", m.RoutingKey)
-	}
-	return nil
+		return nil
+	})
 }

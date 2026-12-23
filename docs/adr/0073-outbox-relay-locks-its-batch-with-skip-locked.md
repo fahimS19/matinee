@@ -1,0 +1,23 @@
+# ADR-073 The outbox relay locks its batch with `FOR UPDATE SKIP LOCKED`
+
+- **Problem:**
+  - ADR-038 accepted that the relays of the two booking-svc pods may read the same outbox row and send it twice, expecting it to be rare. In the 23 Dec failure tests (#661188, test 3) it was the normal case: 38 messages for 20 bookings, because both relays read every unsent row every second.
+  - notification-svc dropped the copies by `eventId`, so 20 e-tickets went out. Its set of seen ids is in memory, though: if it restarts while copies are queued, a customer gets a second e-ticket.
+- **Options:**
+  - (a) Keep it, as ADR-038 decided.
+  - (b) One relay only: a leader lock (PostgreSQL advisory lock) or a separate one-pod Deployment for the relay.
+  - (c) Each round runs in one transaction: `SELECT … WHERE published_at IS NULL ORDER BY created_at LIMIT 50 FOR UPDATE SKIP LOCKED`, publish each row, set `published_at` after its confirm, commit.
+- **Decision:** (c).
+  - `store.PublishUnpublished(ctx, limit, send)` holds the transaction. The relay passes the publish (with confirm) as `send`.
+  - At the first failed send it stops, commits the rows already marked and returns the error, so the order is kept and the rest wait for the next round.
+  - No schema change.
+- **Why:**
+  - The rows one relay has taken are locked; the other relay skips them instead of waiting, so each row is sent by one relay and both pods still share the work.
+  - (b) needs a lock that lives on one pooled connection, or another workload and image; (c) is one `SELECT` clause and a transaction around the existing loop.
+  - It stays at-least-once: a pod that dies mid-round rolls back, and its rows are sent again by the next round, as before.
+- **Consequences:**
+  - A round holds one database connection and its row locks until the batch is sent: normally milliseconds, at most 50 × 5 s if RabbitMQ is slow. New bookings are not blocked (they insert new rows); a backup (`pg_dump`) is not blocked by row locks.
+  - Events are no longer strictly oldest first across the two pods: while one relay holds a batch, the other may send newer rows. Each `booking.confirmed` stands alone, so order between bookings does not matter.
+  - notification-svc keeps deduplicating by `eventId`: copies are now rare (crash or failed commit after a confirm), not gone.
+  - Changes the last two-replica point of ADR-038's consequences; the rest of ADR-038 stands.
+- **Proven by:** unit test `TestPublishPendingStopsAtFirstFailure` (outbox); integration test `TestIntegrationTwoRelaysSendEachEventOnce` (store, needs `TEST_DATABASE_URL`).

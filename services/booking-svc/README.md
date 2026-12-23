@@ -26,6 +26,7 @@ JWT means header `Authorization: Bearer <token>` from user-svc's login. A missin
 - The seats come from catalog-svc's layout: rows `A`, `B`, … and numbers `1`…`seatsPerRow`.
 - A seat is `BOOKED` if it has a `booking_seats` row, else `HELD` if its Redis key exists, else `AVAILABLE`.
 - All Redis keys of a show are read with **one** `MGET`.
+- If PostgreSQL or Redis does not answer (down or restarting), the answer is `503 DEPENDENCY_UNAVAILABLE`, as when catalog-svc is down, so the frontend says "try again". The cause is logged with `request_id`.
 
 **Hold**
 - Request: 1–6 seats, no duplicates, every seat in the hall, and the show must not have started (`400 VALIDATION_ERROR`). An unknown show gets `404`.
@@ -55,12 +56,12 @@ Steps 4–7 keep running even if the client disconnects (`context.WithoutCancel`
 ## Events (transactional outbox, ADR-038)
 
 The confirm transaction writes the event to the `outbox` table, so "booking confirmed" and "event to send" are saved together or not at all. A background loop (the relay) publishes it:
-- Every 1 s it reads up to 50 unpublished rows, oldest first.
+- Every 1 s it takes up to 50 unpublished rows, oldest first, in one transaction with `FOR UPDATE SKIP LOCKED` (ADR-073). With two pods, the other relay skips the rows this one has taken, so each row is sent by one relay.
 - It publishes each to exchange `matinee.events` (durable topic, the only object booking-svc declares) with routing key `booking.confirmed`: persistent, `content-type: application/json`, `message-id` = `eventId`.
-- It waits for the **publisher confirm** and only then sets `published_at`.
+- It waits for the **publisher confirm** and only then sets `published_at`. At the first failure it stops, commits the rows already sent and tries the rest next round, so the order is kept.
 - Every tick the relay also makes sure it has a live connection, even with nothing to send. So the exchange is declared as soon as booking-svc is up (consumers can bind to it), and a dropped connection is noticed early.
 - If RabbitMQ is down, bookings keep working and rows wait in the outbox. The relay reconnects with backoff (1 s, 2 s, 4 s … 30 s) and sends them when RabbitMQ is back.
-- Delivery is **at-least-once**: a crash between confirm and `published_at` sends the event again. notification-svc deduplicates by `eventId`.
+- Delivery is **at-least-once**: a crash between confirm and commit rolls the round back and sends those events again. notification-svc deduplicates by `eventId`.
 
 Event (ARCHITECTURE.md §2.5):
 ```json
@@ -254,7 +255,7 @@ $env:TEST_REDIS_URL = "redis://:$($env:REDIS_PASSWORD)@localhost:6379/0"
 go test -count=1 -v -run Integration ./...
 ```
 - **Redis:** 20 goroutines hold the same seat at once and exactly one wins. Releasing with a stale hold id leaves the other hold's seat alone.
-- **PostgreSQL:** a second booking of the same seat is stopped by `UNIQUE(show_id, seat_id)`, and nothing of it is left behind. Confirming writes the outbox row with the exact payload text.
+- **PostgreSQL:** a second booking of the same seat is stopped by `UNIQUE(show_id, seat_id)`, and nothing of it is left behind. Confirming writes the outbox row with the exact payload text, and the relay marks it published. Two relays at once: while the first holds its batch, the second sends none of those rows, and each is sent once (ADR-073). The outbox tests also mark any other waiting rows of the test database as published.
 - **Both** (needs both variables): a seat booked in PostgreSQL cannot be held through the HTTP handler (`409 SEAT_TAKEN`), and no seat key is written to Redis.
 - The tests clean up their rows and keys.
 

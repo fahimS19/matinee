@@ -15,3 +15,4 @@
   - With two replicas, both relays may read the same row at the same moment and send it twice. This is also covered by deduplication, so no row locking (`FOR UPDATE SKIP LOCKED`) is added.
   - Published rows stay in the table (small; a cleanup can be added later).
   - The exchange drops a message no queue is bound to, so the queue must exist (declared by notification-svc) before events matter.
+- **Changed by ADR-073 (23 Dec 2026):** the two relays did send most rows twice (failure test 3: 38 messages for 20 bookings). Each relay round now locks its rows with `FOR UPDATE SKIP LOCKED` in one transaction, so a row is sent by one relay.

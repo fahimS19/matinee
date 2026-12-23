@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -70,6 +71,33 @@ func TestSeatMap(t *testing.T) {
 	env.catalog.err = catalog.ErrUnavailable
 	if rec := env.do(http.MethodGet, "/api/booking/shows/"+showID+"/seats", "", nil); rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("catalog down: status = %d, want 503", rec.Code)
+	}
+}
+
+// PostgreSQL or Redis down: the seat map answers 503 DEPENDENCY_UNAVAILABLE,
+// like a catalog outage, not 500 INTERNAL (found in the PostgreSQL failure test).
+func TestSeatMapStoreDown(t *testing.T) {
+	tests := []struct {
+		name string
+		stop func(env *testEnv)
+	}{
+		{"postgres down", func(env *testEnv) { env.store.readErr = errors.New("dial tcp: connection refused") }},
+		{"redis down", func(env *testEnv) { env.holds.pingErr = errors.New("dial tcp: connection refused") }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := newTestEnv(t)
+			tt.stop(env)
+			rec := env.do(http.MethodGet, "/api/booking/shows/"+showID+"/seats", "", nil)
+			if rec.Code != http.StatusServiceUnavailable {
+				t.Fatalf("status = %d, want 503; body %s", rec.Code, rec.Body)
+			}
+			var body struct{ Error struct{ Code string } }
+			decode(t, rec, &body)
+			if body.Error.Code != "DEPENDENCY_UNAVAILABLE" {
+				t.Errorf("code = %q, want DEPENDENCY_UNAVAILABLE", body.Error.Code)
+			}
+		})
 	}
 }
 

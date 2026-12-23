@@ -34,13 +34,13 @@ func (a *api) seatMap(w http.ResponseWriter, r *http.Request) {
 	}
 	booked, err := a.Bookings.BookedSeats(r.Context(), show.ID)
 	if err != nil {
-		a.internalError(w, r, "read booked seats", err)
+		a.writeDependencyError(w, r, "database", err)
 		return
 	}
 	seats := allSeats(show.Layout)
 	holders, err := a.Holds.Holders(r.Context(), show.ID, seats) // one MGET for the whole hall
 	if err != nil {
-		a.internalError(w, r, "read held seats", err)
+		a.writeDependencyError(w, r, "seat holds", err)
 		return
 	}
 

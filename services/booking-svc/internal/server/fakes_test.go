@@ -34,6 +34,7 @@ type fakeStore struct {
 	seats    map[string]string // "showId/seatId" → booking id (the UNIQUE constraint)
 	outbox   []store.OutboxMessage
 	clock    time.Time // advanced on every insert so "newest first" is testable
+	readErr  error     // returned by BookedSeats when set (PostgreSQL down)
 }
 
 func newFakeStore() *fakeStore {
@@ -115,6 +116,9 @@ func (f *fakeStore) BookingsByUser(_ context.Context, userID string) ([]store.Bo
 func (f *fakeStore) BookedSeats(_ context.Context, showID string) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.readErr != nil {
+		return nil, f.readErr
+	}
 	var out []string
 	for key := range f.seats {
 		if show, seat, _ := strings.Cut(key, "/"); show == showID {
@@ -185,6 +189,9 @@ func (f *fakeHolds) Release(_ context.Context, h holds.Hold) error {
 func (f *fakeHolds) Holders(_ context.Context, showID string, seats []string) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.pingErr != nil { // Redis down: every command fails, not only PING
+		return nil, f.pingErr
+	}
 	out := make([]string, len(seats))
 	for i, seat := range seats {
 		out[i] = f.seats[showID+"/"+seat]

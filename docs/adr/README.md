@@ -41,7 +41,7 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 035 | [Database schema created by the service at startup (embedded, idempotent SQL)](0035-database-schema-created-by-the-service-at-startup-embedded-i.md) | Accepted |
 | 036 | [Catalog seed inside catalog-svc, stable ids and upserts](0036-catalog-seed-inside-catalog-svc-stable-ids-and-upserts.md) | Accepted |
 | 037 | [catalog-svc has no authentication](0037-catalog-svc-has-no-authentication.md) | Accepted |
-| 038 | [Transactional outbox for `booking.confirmed`](0038-transactional-outbox-for-booking-confirmed.md) | Accepted |
+| 038 | [Transactional outbox for `booking.confirmed`](0038-transactional-outbox-for-booking-confirmed.md) | Accepted (relay locking changed by ADR-073) |
 | 039 | [Branch names `<type>/RM-<ticket>-<desc>`; LF line endings for Go and shell files](0039-branch-names-type-rm-ticket-desc-lf-line-endings-for-go-and.md) | Accepted |
 | 040 | [notification-svc: quorum queue with delivery limit, reject-based retry, in-memory dedupe](0040-notification-svc-quorum-queue-with-delivery-limit-reject-bas.md) | Accepted |
 | 041 | [Frontend keeps the login token in `sessionStorage`](0041-frontend-keeps-the-login-token-in-sessionstorage.md) | Accepted |
@@ -76,3 +76,4 @@ Format (handbook §5.1): problem, options, decision, why, consequences. Status: 
 | 070 | [The backup bucket lives in state-bootstrap; one backup pod dumps both databases and uploads with the AWS CLI](0070-backup-bucket-in-state-bootstrap-one-pod-three-steps.md) | Accepted (completes ADR-023 / ADR-049) |
 | 071 | [NetworkPolicies per component next to the namespaces; Pod Security "restricted" enforced](0071-network-policies-per-component-and-pss-restricted-enforced.md) | Proposed |
 | 072 | [A restore is a Job made from a suspended CronJob `restore`, labelled as the backup](0072-restore-is-a-suspended-cronjob-labelled-backup.md) | Proposed (changes the restore command of ADR-070) |
+| 073 | [The outbox relay locks its batch with `FOR UPDATE SKIP LOCKED`](0073-outbox-relay-locks-its-batch-with-skip-locked.md) | Accepted (changes the two-replica point of ADR-038) |
