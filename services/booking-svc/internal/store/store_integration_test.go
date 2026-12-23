@@ -106,33 +106,109 @@ func TestIntegrationConfirmWritesOutbox(t *testing.T) {
 		t.Errorf("booking = %+v, want CONFIRMED, pay-1, seats [A2 A10]", got)
 	}
 
-	msgs, err := p.Unpublished(ctx, 1000)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The relay gets the exact payload text and marks the row published.
+	// (This also marks any other waiting rows of the test database.)
 	found := false
-	for _, m := range msgs {
+	err = p.PublishUnpublished(ctx, 1000, func(m OutboxMessage) error {
 		if m.ID == eventID {
 			found = true
 			if string(m.Payload) != payload {
 				t.Errorf("payload = %s, want the exact text %s", m.Payload, payload)
 			}
 		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 	if !found {
 		t.Fatal("event not in the outbox")
 	}
-	if err := p.MarkPublished(ctx, eventID); err != nil {
+	var unpublished bool
+	if err := pool.QueryRow(ctx, `SELECT published_at IS NULL FROM outbox WHERE id = $1`, eventID).Scan(&unpublished); err != nil {
 		t.Fatal(err)
 	}
-	msgs, _ = p.Unpublished(ctx, 1000)
-	for _, m := range msgs {
-		if m.ID == eventID {
-			t.Error("event still unpublished after MarkPublished")
-		}
+	if unpublished {
+		t.Error("event still unpublished after a successful send")
 	}
 
 	if _, err := p.BookingByID(ctx, "not-a-uuid"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("BookingByID(not-a-uuid) = %v, want ErrNotFound", err)
 	}
+}
+
+// Two relays at once, as with two booking-svc pods: the rows the first relay
+// has taken are skipped by the second, so each event is sent once (ADR-073).
+func TestIntegrationTwoRelaysSendEachEventOnce(t *testing.T) {
+	p, pool := newTestStore(t)
+	ctx := context.Background()
+	base := time.Now().UnixNano() % 1_000_000_000_000
+	var ids []string
+	ours := map[string]bool{}
+	for i := range 3 {
+		id := fmt.Sprintf("00000000-0000-4000-9000-%012d", base+int64(i))
+		ids = append(ids, id)
+		ours[id] = true
+	}
+	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), `DELETE FROM outbox WHERE id::text = ANY($1)`, ids) })
+	for _, id := range ids {
+		if _, err := pool.Exec(ctx, `INSERT INTO outbox (id, routing_key, payload) VALUES ($1, 'booking.confirmed', '{}')`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Relay A takes the batch, then waits inside its first send until relay B has run.
+	taken := make(chan struct{})
+	release := make(chan struct{})
+	doneA := make(chan error, 1)
+	var sentByA []string
+	go func() {
+		first := true
+		doneA <- p.PublishUnpublished(ctx, 1000, func(m OutboxMessage) error {
+			if first {
+				first = false
+				close(taken)
+				<-release
+			}
+			if ours[m.ID] {
+				sentByA = append(sentByA, m.ID)
+			}
+			return nil
+		})
+	}()
+	select {
+	case <-taken:
+	case err := <-doneA:
+		t.Fatalf("relay A found nothing to send (err %v)", err)
+	}
+
+	var sentByB []string
+	err := p.PublishUnpublished(ctx, 1000, func(m OutboxMessage) error {
+		if ours[m.ID] {
+			sentByB = append(sentByB, m.ID)
+		}
+		return nil
+	})
+	close(release)
+	if err != nil {
+		t.Fatalf("relay B: %v", err)
+	}
+	if err := <-doneA; err != nil {
+		t.Fatalf("relay A: %v", err)
+	}
+
+	if len(sentByB) != 0 {
+		t.Errorf("relay B sent %v, want none: relay A had them locked", sentByB)
+	}
+	if len(sentByA) != 3 {
+		t.Errorf("relay A sent %v, want all 3", sentByA)
+	}
+	var left int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM outbox WHERE id::text = ANY($1) AND published_at IS NULL`, ids).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left != 0 {
+		t.Errorf("%d of the 3 rows still unpublished, want 0", left)
+	}
+	t.Logf("relay A sent %d, relay B skipped the locked rows", len(sentByA))
 }

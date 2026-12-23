@@ -48,6 +48,15 @@ func (a *api) writeCatalogError(w http.ResponseWriter, r *http.Request, err erro
 	writeError(w, http.StatusServiceUnavailable, "DEPENDENCY_UNAVAILABLE", "catalog is unavailable, try again")
 }
 
+// writeDependencyError logs the cause and returns 503 DEPENDENCY_UNAVAILABLE.
+// The seat map uses it for its PostgreSQL and Redis reads: they are plain
+// lookups by show id, so when one fails the store did not answer (down or
+// restarting), and the client should try again rather than see a 500.
+func (a *api) writeDependencyError(w http.ResponseWriter, r *http.Request, what string, err error) {
+	a.logger.Warn(what+" read failed", "request_id", RequestID(r.Context()), "error", err)
+	writeError(w, http.StatusServiceUnavailable, "DEPENDENCY_UNAVAILABLE", what+" is unavailable, try again")
+}
+
 // allSeats lists every seat of a hall: rows A, B, … and numbers 1…SeatsPerRow,
 // e.g. A1 … A10, B1 … H10. Rows past Z are ignored (seat ids are one letter).
 func allSeats(l catalog.Layout) []string {

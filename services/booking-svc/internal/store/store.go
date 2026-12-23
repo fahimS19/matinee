@@ -235,32 +235,58 @@ func (p *Postgres) BookedSeats(ctx context.Context, showID string) ([]string, er
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
-// Unpublished returns up to limit outbox messages not sent yet, oldest first.
-func (p *Postgres) Unpublished(ctx context.Context, limit int) ([]OutboxMessage, error) {
-	rows, err := p.pool.Query(ctx,
-		`SELECT id::text, routing_key, payload::text FROM outbox
-		 WHERE published_at IS NULL ORDER BY created_at LIMIT $1`, limit)
+// PublishUnpublished takes up to limit unsent outbox messages, oldest first,
+// and calls send for each in turn. A message is marked published only when
+// send returned nil. It stops at the first send error, keeps the marks made so
+// far, and returns that error.
+//
+// Everything runs in one transaction, and FOR UPDATE SKIP LOCKED locks the
+// rows it took: the relay in the other booking-svc pod skips them instead of
+// sending them a second time (ADR-073). If the pod dies mid-batch, the
+// transaction rolls back and the rows are sent again later (at-least-once).
+func (p *Postgres) PublishUnpublished(ctx context.Context, limit int, send func(OutboxMessage) error) error {
+	tx, err := p.pool.Begin(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	defer rows.Close()
+	defer tx.Rollback(ctx) // no-op after Commit
+
+	rows, err := tx.Query(ctx,
+		`SELECT id::text, routing_key, payload::text FROM outbox
+		 WHERE published_at IS NULL ORDER BY created_at LIMIT $1
+		 FOR UPDATE SKIP LOCKED`, limit)
+	if err != nil {
+		return err
+	}
 	var msgs []OutboxMessage
 	for rows.Next() {
 		var m OutboxMessage
 		var payload string
 		if err := rows.Scan(&m.ID, &m.RoutingKey, &payload); err != nil {
-			return nil, err
+			rows.Close()
+			return err
 		}
 		m.Payload = []byte(payload)
 		msgs = append(msgs, m)
 	}
-	return msgs, rows.Err()
-}
+	rows.Close() // all rows read: the connection is free for the updates below
+	if err := rows.Err(); err != nil {
+		return err
+	}
 
-// MarkPublished records that RabbitMQ confirmed the message.
-func (p *Postgres) MarkPublished(ctx context.Context, id string) error {
-	_, err := p.pool.Exec(ctx, `UPDATE outbox SET published_at = now() WHERE id = $1`, id)
-	return err
+	var sendErr error
+	for _, m := range msgs {
+		if sendErr = send(m); sendErr != nil {
+			break // the rest stay unpublished, in order, for the next round
+		}
+		if _, err := tx.Exec(ctx, `UPDATE outbox SET published_at = now() WHERE id = $1`, m.ID); err != nil {
+			return err // rolled back: the messages sent in this batch go again (at-least-once)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	return sendErr
 }
 
 // CountUnpublished returns how many outbox messages are still waiting.

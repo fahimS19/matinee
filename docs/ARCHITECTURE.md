@@ -111,7 +111,7 @@ booking-svc
 
 | Method | Path                                | Notes                                                                               |
 | ------ | ----------------------------------- | ----------------------------------------------------------------------------------- |
-| GET    | `/api/booking/shows/{showId}/seats` | Public. `200 {showId, layout:{rows, seatsPerRow}, seats:[{id, state}]}`, state `AVAILABLE` / `HELD` / `BOOKED`; `404 NOT_FOUND`; `503 DEPENDENCY_UNAVAILABLE` (catalog down) |
+| GET    | `/api/booking/shows/{showId}/seats` | Public. `200 {showId, layout:{rows, seatsPerRow}, seats:[{id, state}]}`, state `AVAILABLE` / `HELD` / `BOOKED`; `404 NOT_FOUND`; `503 DEPENDENCY_UNAVAILABLE` (catalog, PostgreSQL or Redis down) |
 | POST   | `/api/booking/holds`                | JWT. `{showId, seats:["C5","C6"]}` → `201 {holdId, expiresAt}` (RFC 3339 UTC); `400 VALIDATION_ERROR` (1–6 seats, no duplicates, seats in the hall, show not started); `404 NOT_FOUND` (unknown show); `409 SEAT_TAKEN` (a seat is already held or booked) |
 | DELETE | `/api/booking/holds/{holdId}`       | JWT. Release own hold → `204`; unknown, expired or someone else's → `404 NOT_FOUND` |
 | POST   | `/api/booking/bookings`             | JWT. `{holdId, cardNumber}` (13–19 digits) → `201` booking (`CONFIRMED`); `400 VALIDATION_ERROR`; `402 PAYMENT_DECLINED`; `404 NOT_FOUND` (someone else's hold); `409 HOLD_EXPIRED` / `409 SEAT_TAKEN`; `503 DEPENDENCY_UNAVAILABLE` (catalog or payment unreachable) |
@@ -202,7 +202,7 @@ Consumer side (notification-svc, ADR-040): it declares both exchanges, both queu
 
 Topology at broker start (ADR-043): `deploy/platform/rabbitmq/definitions.json` holds both exchanges, both queues (same arguments as notification-svc) and both bindings, but no users. A one-shot import (`import-definitions.sh`, a POST to the management API `/api/definitions`) runs once the broker is healthy and before booking-svc and notification-svc start, so no event can be dropped for lack of a queue. It is not loaded with `load_definitions`, because then RabbitMQ 4.4 skips creating the default user, and the login must come from a Secret. `deploy/platform/rabbitmq/rabbitmq.conf` sets `vm_memory_high_watermark.absolute = 200MiB`.
 
-Publisher side (booking-svc, ADR-038): the event is written to `outbox` in the same transaction that confirms the booking. A background relay sends unpublished rows every second (persistent, `message-id` = `eventId`, `content-type: application/json`) and sets `published_at` only after the publisher confirm, so delivery is at-least-once. booking-svc declares only the exchange, when it starts; the queue, its binding and the DLX belong to notification-svc. `showStartsAt` is Asia/Dhaka (`+06:00`); `occurredAt` is UTC.
+Publisher side (booking-svc, ADR-038): the event is written to `outbox` in the same transaction that confirms the booking. A background relay sends unpublished rows every second (persistent, `message-id` = `eventId`, `content-type: application/json`) and sets `published_at` only after the publisher confirm, so delivery is at-least-once. Each round runs in one transaction that takes its rows with `FOR UPDATE SKIP LOCKED`, so with two booking-svc pods each row is sent by one relay (ADR-073). booking-svc declares only the exchange, when it starts; the queue, its binding and the DLX belong to notification-svc. `showStartsAt` is Asia/Dhaka (`+06:00`); `occurredAt` is UTC.
 
 ### 2.6 Booking flow
 
@@ -253,7 +253,8 @@ Rules:
 - Payment still unreachable after the retry → booking `FAILED`, `booking_seats` rows deleted, hold released, `503 DEPENDENCY_UNAVAILABLE`. Known limitation: the payment may have succeeded (stored in payment-svc under the booking id); no automatic reconciliation.
 - Hold missing at booking time, or any of its seat keys no longer carries its id → `409 HOLD_EXPIRED`; someone else's hold → `404`.
 - Approved → `CONFIRMED` + `payment_id` + outbox event in one transaction, then the hold is released. Steps after the payment call finish even if the client disconnects.
-- `booking.confirmed` goes out through the transactional outbox (ADR-038). RabbitMQ being down does not stop bookings, and booking-svc's `/readyz` checks only PostgreSQL and Redis.
+- Seat map: catalog-svc, PostgreSQL or Redis not answering → `503 DEPENDENCY_UNAVAILABLE` (the client tries again), not `500`.
+- `booking.confirmed` goes out through the transactional outbox (ADR-038); the relays of the two pods lock the rows they send, so each event is sent once in normal operation (ADR-073). RabbitMQ being down does not stop bookings, and booking-svc's `/readyz` checks only PostgreSQL and Redis.
 - Booking statuses: `PENDING` → `CONFIRMED` | `FAILED`.
 - Abandoned hold → Redis expires it after 5 min; no cleanup job.
 

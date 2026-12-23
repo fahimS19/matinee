@@ -31,9 +31,9 @@ The schedule was changed on Fri 4 Dec: Checkpoint 4 **and** the final freeze are
 | 1 | W1 Plan the engagement and run the application locally | 1–4 Dec, carry-over 7 Dec | 4 | 18 | 9.08 h |
 | 2 | W2 Put the platform live in DEV and PROD | 7–11 Dec | 3 | 11 | 37 h |
 | 3 | W3 Ship changes safely and see the platform's health | 14, 15, 17, 18 Dec | 4 | 11 | 32 h |
-| 4 | W4 Make the platform ready for handover and freeze the release | 21–24 Dec (freeze 24 Dec 17:00) | 5 | 13 | 32 h |
+| 4 | W4 Make the platform ready for handover and freeze the release | 21–24 Dec (freeze 24 Dec 17:00) | 5 | 14 | 34 h |
 | 5 | W5 Present and hand over | 28 or 29 Dec | 1 | 2 | 3 h |
-| | **Total** | 19 working days | **17** | **55** | **113.08 h** |
+| | **Total** | 19 working days | **17** | **56** | **115.08 h** |
 
 No work on Wed 16 Dec (Victory Day) or Fri 25 Dec (Christmas). Stop the server before both.
 
@@ -54,7 +54,7 @@ Each working day has an 8-hour slot, and its task estimates add up to 8 h (the W
 | Fri 18 Dec | E3 S3 T2 SLO (1.5) · E3 S3 T3 watchdog, schedule, CP3 evidence (3) · E3 S4 T2 Databricks bundle (3.5) | 8 h |
 | Mon 21 Dec | E4 S1 T1 backups (4) · E4 S2 T1 NetworkPolicies (4) | 8 h |
 | Tue 22 Dec | E4 S1 T2 restore + rebuild (4) · E4 S3 T1 data proofs (2) · E4 S3 T2 rebuild from raw (2) | 8 h |
-| Wed 23 Dec | E4 S1 T3 failure tests (3) · E4 S2 T2 security review (2) · E4 S4 T1 cost report (1) · E4 S4 T2 runbook (2) | 8 h |
+| Wed 23 Dec | E4 S1 T3 failure tests (3) · E4 S2 T2 security review (2) · E4 S4 T1 cost report (1) · E4 S4 T2 runbook (2) · E4 S1 T4 booking-svc fixes (2, added 23 Dec) | 10 h |
 | Thu 24 Dec | E4 S4 T3 recovery plan (2) · E4 S4 T4 final tech spec, ADRs, CP4 evidence (3) · E4 S5 T1 must-have re-check (1) · E4 S5 T2 tag + release declaration (2) | 8 h |
 | Mon 28 Dec | E5 S1 T1 present + destroy (1) · E5 S1 T2 clean-up proof, reflection (2) | 3 h (presentation day) |
 
@@ -672,6 +672,16 @@ Done when: Both drills end with the old bookings visible in the app; the measure
 Goal: Show that the platform recovers from common failures by itself.
 Approach: While the data generator runs: delete app pods; kill the PostgreSQL pod; stop notification-svc (bookings continue, messages wait in the queue); kill RabbitMQ; reboot the server. For each: what was seen, alert received, time to recover.
 Done when: Every test is in the recovery test report with its result and recovery time.
+```
+
+#### Task 4 — Fix the booking-svc faults found by the failure tests and release the fix · #664523
+
+`Task 4 · parent: Epic 4 › Story 1 · 23 Dec → 23 Dec · 2 h · added 23 Dec (found by Task 3, not in the v1.1 plan)`
+
+```text
+Goal: The two booking-svc faults found by the failure tests (#661188) are fixed in PROD before the freeze.
+Approach: Outbox: both booking-svc pods sent the same unsent rows (test 3: 38 messages for 20 bookings); each relay round now takes its rows with FOR UPDATE SKIP LOCKED in one transaction (ADR-073). Seat map: it answered 500 instead of 503 DEPENDENCY_UNAVAILABLE while PostgreSQL was down (test 2); a PostgreSQL or Redis read error now gives 503. Unit and integration tests, then the release through Jenkins (DEV, approval, PROD) and the Argo Rollouts canary.
+Done when: The tests pass, the new booking-svc image runs in PROD after the canary, the events published in PROD match the bookings confirmed, and a repeat of the PostgreSQL pod kill shows 503, not 500, on the seat map.
 ```
 
 ### Story 2 — The platform is secure · #661189

@@ -72,7 +72,7 @@ gantt
 | W1 | Plan the engagement and run the application locally | 1–4 Dec (4), carry-over and document move 7 Dec | 9.08 h | ~32 h |
 | W2 | Put the platform live in DEV and PROD | 7–11 Dec (5) | 37 h + 3 h from W1 on 7 Dec | 40 h |
 | W3 | Ship changes safely and see the platform's health | 14, 15, 17, 18 Dec (4) | 32 h | 32 h |
-| W4 | Make the platform ready for handover and freeze the release | 21–24 Dec (4, freeze 24 Dec 17:00) | 32 h | 32 h |
+| W4 | Make the platform ready for handover and freeze the release | 21–24 Dec (4, freeze 24 Dec 17:00) | 32 h + 2 h added 23 Dec (#664523) | 32 h |
 | W5 | Present and hand over | 28 or 29 Dec (1, by the presentation order) | 3 h | presentation day |
 
 Every working day has an 8-hour slot and is planned at exactly 8 h of task estimates (day-by-day list in the [Redmine plan](redmine-plan.md#daily-load)); working longer is possible but not planned on. To fit two lost days and the W1 slip, some estimates were trimmed and the Argo CD task was split into DEV and PROD. The document move (1.3.5) was brought forward from 14 to 7 Dec; the DEV VM task gave up 1 h and the monitoring task took it, so both days stay at 8 h. The W5 bar shows 28 Dec; it moves to 29 Dec if the slot is on Tuesday.
