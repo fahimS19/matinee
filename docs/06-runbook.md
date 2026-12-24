@@ -4,8 +4,8 @@ How to run the platform day to day: the exact steps, so that another engineer ca
 Design and decisions: `ARCHITECTURE.md`, `adr/`. When something breaks badly (a lost database, a lost server):
 `07-recovery.md`.
 
-Sections 1–8 are written with #661197, section 9 with #661194, section 10 with #661188, section 11 with #664523.
-Every alert rule links to its entry in section 7 (annotation `runbook_url`, shown in the alert email).
+Every alert links to its entry in §7: the *Runbook* link in the alert email (alert rules: annotation
+`runbook_url`; CloudWatch alarms: the alarm description).
 
 Where commands run:
 
@@ -30,8 +30,7 @@ $id = aws ec2 describe-instances --region us-east-1 --filters "Name=tag:Name,Val
 $id
 ```
 
-Since the rebuild of 22 Dec it is `i-0f1473b1be016485e` (also `terraform output instance_id` in
-`infra/terraform/prod`).
+Or `terraform output instance_id` in `infra/terraform/prod`. At the time of writing it is `i-0f1473b1be016485e`.
 
 ### 1.2 Shell on the server
 
@@ -75,8 +74,8 @@ DEV needs no forward: http://argocd.matinee.local, http://prometheus.matinee.loc
 
 ### 2.1 The schedule
 
-EventBridge Scheduler starts the server at 09:00 and stops it at 19:00 Asia/Dhaka (ADR-056). The start lists the
-working days of the project, 21–24 and 28–29 Dec 2026, so a holiday (Fri 25 Dec) is not started (ADR-069); the stop
+EventBridge Scheduler starts the server at 09:00 and stops it at 19:00 Asia/Dhaka (ADR-056). The start runs only
+on the working days listed in its cron (now 21–24 and 28–29 Dec 2026), so a holiday is left out (ADR-069); the stop
 runs Monday to Friday. Inside the day, the server runs two scheduled jobs: the data export at 18:00 (§9) and the
 backup at 18:30 (`07-recovery.md` §1). Do not stop, restart or deploy between 17:55 and 18:35.
 
@@ -144,9 +143,9 @@ by hand.
    (fails fast on `Degraded`, ADR-074; see §11), then smoke-tests DEV through the gateway.
 4. **Approve PROD**: the build waits up to 30 min for *Deploy to PROD* on the build page. Before approving, re-scan
    the tags with Trivy (§4.2) if the last scan of these images is older than a day.
-5. **Deploy to PROD**: Jenkins commits the same tags to the PROD overlays as `refs #<ticket> deploy prod <component>
-   <tag>`. Argo CD in PROD picks the commit up within 3 min. The APIs and the frontend are Argo Rollouts: 20 % of the
-   traffic to the new pods, an analysis (5xx share ≤ 5 %, p95 ≤ 2.5 s, from at least 20 requests in 2 min), then
+5. **Deploy to PROD**: Jenkins commits the same tags to the PROD overlays, with a message that ends in
+   `deploy prod <component> <tag>`. Argo CD in PROD picks the commit up within 3 min. The APIs and the frontend are
+   Argo Rollouts: 20 % of the traffic to the new pods, an analysis (5xx share ≤ 5 %, p95 ≤ 2.5 s, from at least 20 requests in 2 min), then
    50 %, a second analysis, then 100 % (ADR-061). A failed analysis aborts the release and sends all traffic back to
    the old pods.
 
@@ -170,7 +169,7 @@ PROD get them right after the merge. Merge those before 17:55 or after 18:35.
 ### 4.2 Re-scan the PROD images
 
 Jenkins scans each image when it is built; new CVEs are found later. Re-scan the tags that PROD runs (laptop, repo
-root, Docker Desktop running; #661191, ADR-075):
+root, Docker Desktop running; ADR-075):
 
 ```powershell
 $reg = '072262450408.dkr.ecr.us-east-1.amazonaws.com'
@@ -191,8 +190,9 @@ fixed by a new commit to that component (a newer base image or library); the new
 ### 4.3 Roll back
 
 - **The canary fails**: nothing to do for the users, Argo Rollouts has already sent all traffic back. So that Git
-  matches PROD again, revert the Jenkins commit `refs #<ticket> deploy prod <svc> <tag>` on `main` (a pull request
-  with GitHub's *Revert* button). Argo CD then syncs the old tag, which is already running, so nothing restarts.
+  matches PROD again, revert the Jenkins commit `… deploy prod <svc> <tag>` on `main` (a pull request with GitHub's
+  *Revert* button). Argo CD then syncs the old tag, which is already running, so nothing restarts. Find the commit
+  (laptop): `git fetch; git log origin/main --oneline -3 --grep "deploy prod <svc>"`.
 - **The release passed but is wrong**: the same revert. It starts a canary of the old version (§4.1).
 - **Stop a canary now**, before its analysis does (PROD shell):
 
@@ -202,8 +202,6 @@ fixed by a new commit to that component (a newer base image or library); the new
 
   All traffic goes back to the old pods at once; then revert in Git as above. (The same as `kubectl argo rollouts
   abort`; the plugin is not installed on the server.)
-
-Tested 17 Dec (#661171) and 21 Dec (Checkpoint 3: PR #76 and its revert PR #77), see `07-recovery.md` §2.2.
 
 ## 5. Rebuild
 
@@ -218,7 +216,7 @@ A new server from nothing, with the data restored from S3: `07-recovery.md` §2.
 Grafana runs on the laptop (ADR-044); it only shows data, so alerts do not depend on it. WSL:
 
 ```bash
-cd /mnt/c/Users/BJIT/Desktop/matinee/deploy/grafana && docker compose up -d
+cd /mnt/c/<path-to-repo>/deploy/grafana && docker compose up -d
 ```
 
 For PROD, a second WSL terminal holds the Prometheus forward (the AWS CLI there uses the Windows credentials, see
@@ -452,8 +450,8 @@ k -n <ns> describe job <job_name> | tail -10
 
 ### 7.11 BookingApiErrorBudgetBurn
 
-*critical* (page: the 7-day error budget would be gone in about 12 h at this rate) or *warning* (ticket: gone before
-the 7 days end). More booking API requests fail with 5xx than the SLO allows (§8.1).
+*critical* (the 7-day error budget would be gone in about 12 h at this rate) or *warning* (gone before the 7 days
+end). More booking API requests fail with 5xx than the SLO allows (§8.1).
 
 Check: Grafana *Service RED*, booking-svc: which routes fail. In Prometheus:
 
@@ -464,8 +462,8 @@ sum by (route, status) (rate(http_requests_total{service="booking-svc",status=~"
 Then booking-svc's log (§6.3), and the stores and services it calls: `k -n data get pods`, `k -n matinee get pods`.
 
 Do: a release in the last hour (`k -n matinee get rollout booking-svc`, the newest `deploy prod` commit on `main`) →
-roll it back (§4.3). A store down → §7.4. Payment or catalog failing → that service's log. A ticket can wait for the
-working day; a page cannot.
+roll it back (§4.3). A store down → §7.4. Payment or catalog failing → that service's log. A warning can wait for the
+working day; a critical cannot.
 
 ### 7.12 BookingApiLatencyBudgetBurn
 
@@ -520,8 +518,8 @@ again, look at memory (§7.8) and stop and start the server (§2); if that fails
 - Window: 7 days. The server runs 09:00–19:00 on working days, so the SLO covers those hours only: no samples, no
   requests outside them.
 - Sloth v0.16.0 turns the spec `deploy/platform/monitoring/slo/booking-svc.yaml` into recording rules and the two
-  burn-rate alerts (ADR-063): page at a burn rate of 13.44 over 1 h and 5 min or 3.5 over 6 h and 30 min; ticket at
-  1.4 over 1 day and 2 h or 0.98 over 3 days and 6 h.
+  burn-rate alerts (ADR-063): critical at a burn rate of 13.44 over 1 h and 5 min or 3.5 over 6 h and 30 min; warning
+  at 1.4 over 1 day and 2 h or 0.98 over 3 days and 6 h.
 
 Read it: Grafana dashboard *SLO* (§6.1), or in Prometheus:
 
@@ -605,10 +603,8 @@ bookings and shows to `s3://trainee-30246-matinee-s3-data-raw/` and the Databric
 `/Volumes/workspace/matinee/landing/`, then starts the job `matinee-daily` (bronze → silver → gold)
 with `date=YYYY-MM-DD`. Details: `data/export/README.md`, `data/databricks/README.md`.
 
-Where commands run:
-
-- **PROD**: Session Manager shell on `trainee-30246-matinee-ec2-app-01`, `k` = `sudo k3s kubectl`.
-- **Laptop**: Databricks CLI with profile `dbc-2c9a16a8-794f`. In Git Bash put `MSYS_NO_PATHCONV=1` in front.
+*PROD* below is a PROD shell (§1.2). The Databricks commands run on the laptop with the Databricks CLI, profile
+`dbc-2c9a16a8-794f`; in Git Bash put `MSYS_NO_PATHCONV=1` in front.
 
 ### 9.1 Check today's run
 
@@ -621,8 +617,7 @@ Where commands run:
 ### 9.2 Re-run a day
 
 Safe at any time: bronze replaces that day, silver MERGEs by `booking_id` / `show_id` (a newer
-`updated_at` wins), gold is rebuilt from silver. Running a day twice gives the same numbers (proven
-22 Dec, #661193).
+`updated_at` wins), gold is rebuilt from silver. Running a day twice gives the same numbers.
 
 ```powershell
 databricks jobs list -p dbc-2c9a16a8-794f        # id of matinee-daily
@@ -668,8 +663,8 @@ derived table is created again by the job.
    `databricks fs ls dbfs:/Volumes/workspace/matinee/landing/bookings -p dbc-2c9a16a8-794f`.
 4. Compare: for each table, `SELECT * FROM before_<t> EXCEPT ALL SELECT * FROM <t>` and the reverse return 0 rows. Then drop the `before_` copies.
 
-Proven 22 Dec (#661194): 9 tables dropped, 4 days (15, 17, 18, 21 Dec) rebuilt by four UI runs in 3 min 42 s of job time (06:10–06:17 UTC); all five
-silver and gold tables identical to before (320 bookings, 44 shows, 24 + 44 + 4 gold rows, 0 differences). The same evening the 18:00 export added 22 Dec (run 828427082762375, 1 min 23 s). If the dashboard still shows old numbers after a run, click Refresh: it keeps cached query results until then.
+Each day takes about 1–1.5 min of job time. If the dashboard still shows old numbers after a run, click Refresh: it
+keeps cached query results until then.
 
 ## 10. Stop a service on purpose
 
@@ -698,9 +693,6 @@ k -n argocd get applications root <svc>            # Synced, Healthy
 k -n data exec rabbitmq-0 -- rabbitmqctl -q list_queues name messages_ready messages_unacknowledged
 ```
 
-Tested 23 Dec (#661188): notification-svc stopped 10 min, 20 bookings in that time, queue empty 38 s after the
-switch, 20 e-tickets (`07-recovery.md` §3.1).
-
 A data store pod (`postgres-0`, `rabbitmq-0`) needs none of this: deleted, it is made again by its StatefulSet in
 seconds.
 
@@ -719,7 +711,7 @@ k -n matinee get analysisrun --sort-by=.metadata.creationTimestamp | tail -3
 
 | What you see | Cause | Do |
 |---|---|---|
-| Rollout `Degraded`, message `RolloutAborted … analysis … Error … connection refused` | Prometheus did not answer during the canary check (more than 10 tries, ~5 min) | `k -n monitoring get pods`; when `prometheus-server` is Ready, retry (below) |
+| Rollout `Degraded`, message `RolloutAborted … analysis … Error … connection refused` | Prometheus did not answer during the canary check (more than 10 tries, ~5 min), e.g. it restarted under the load of an image build on the VM | `k -n monitoring get pods`; when `prometheus-server` is Ready, retry (below) |
 | Rollout `Degraded`, message `RolloutAborted … Failed` | The canary was too slow or gave too many 5xx: the release is bad | Fix the code; a new commit makes a new image. Do not retry |
 | Pods `ImagePullBackOff` | The DEV ECR pull token expired | Run the Jenkins job `refresh-ecr-pull-secret`, then retry |
 | Pods `CrashLoopBackOff` | The new version does not start | `k -n matinee logs <pod> --previous`; fix the code |
@@ -734,6 +726,3 @@ watch -n 15 "sudo k3s kubectl -n argocd get application <svc> -o jsonpath='{.sta
 
 When it shows `Synced Healthy` with the new tag, press **Build Now** on `services`. The re-run builds nothing (the
 image is already in ECR), finds DEV healthy, smoke-tests it and asks for the PROD approval (ADR-067).
-
-First seen 23 Dec (#664523): build #59 aborted the booking-svc canary because Prometheus restarted under the load
-of the image build; build #60 then waited on the aborted Rollout.
