@@ -27,3 +27,4 @@
   - Testing "scale to zero" means pausing auto-sync on `root` and the service's Application first; otherwise self-heal brings the replicas back before the alert's 2 minutes pass.
   - Proven 17 Dec in PROD: booking-svc scaled to zero: the alert fired 2 minutes after the last pod stopped answering (14:42:58 UTC), the SNS email came at 14:43, the resolved email at 14:48 after the pods came back (#661176, PR #61).
   - Not covered yet: SLO burn-rate rules (#661177), backup and export job alerts beyond JobFailed (W4), the server-down case (CloudWatch alarm, #661178).
+- **Accepted 23 Dec 2026 (#661199):** proven 17 Dec (above); in the #661188 failure tests on 23 Dec the alerts fired and cleared by email as expected. Since #661197 every rule carries a `runbook_url` to its entry in `06-runbook.md` §7, which the PROD email prints.

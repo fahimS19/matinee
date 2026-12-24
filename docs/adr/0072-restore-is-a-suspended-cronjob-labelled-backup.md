@@ -22,3 +22,4 @@
   - A restore rolls the chosen databases back to the time of the dump: everything written since is lost (RPO = time since the last 18:30 backup). Restore only the store that needs it.
   - While a database is dropped and restored, its service answers 5xx for a few seconds; its connection pool reconnects by itself.
   - Argo CD shows the CronJob as Synced and Healthy while suspended. PROD only, like the backup: DEV has no AWS role.
+- **Accepted 23 Dec 2026 (#661199):** both drills of #661187 on 22 Dec used it: one database restored in 36 s, and every store restored in 52 s after a full rebuild, 0 rows lost (`07-recovery.md` §3.2).

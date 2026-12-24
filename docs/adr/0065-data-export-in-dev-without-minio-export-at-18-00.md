@@ -1,4 +1,4 @@
-# ADR-065 Data export: no MinIO in DEV, runs at 18:00, raw files written only if new — Proposed
+# ADR-065 Data export: no MinIO in DEV, runs at 18:00, raw files written only if new
 
 - **Problem:**
   - #661180: ADR-025 says "DEV writes to MinIO only", but MinIO was never deployed in DEV, its makers stopped publishing community images in 2025, and the DEV VM is short of memory and disk (root disk 78 %, ADR-046). The data flow only matters in PROD: the report is about PROD bookings.
@@ -23,3 +23,4 @@
   - The S3 upload and the Databricks calls are tested only in PROD (first run by hand, #661180).
   - A re-run of a day keeps the first raw files but sends the re-run's files to Databricks. They differ only if a booking of that day changed after the first export; S3 and the volume then differ, each consistent with its own manifest (documented in data/export/README.md).
   - The DEV Secret `data-export-db` is added to `scripts/seal-dev-secrets.sh`; the sealed file must be regenerated once.
+- **Accepted 23 Dec 2026 (#661199):** the 18:00 export has run in PROD on every working day since 18 Dec (#661180, #661181); a re-run and a rebuild from raw gave identical numbers (#661193, #661194). DEV keeps the suspended CronJob.

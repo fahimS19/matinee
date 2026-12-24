@@ -38,3 +38,4 @@
   - DEV DNS stays unreliable for everything that looks up external names inside the cluster (Argo CD fetching Helm charts, for example) until k3s forwards only to working servers. That is a separate DEV fix.
   - Extends ADR-017 (which stays Accepted) and uses the scrape labels of ADR-060.
 - **Changed by ADR-074 (23 Dec 2026):** `consecutiveErrorLimit: 10` on every metric, so Prometheus not answering for up to about 5 min delays the check instead of aborting the release (build #59). `failureLimit: 1` is unchanged.
+- **Accepted 23 Dec 2026 (#661199):** proven in PROD 17 Dec (#661170, #661171) and again at Checkpoint 3 on 21 Dec (PR #76, the bad release aborted at 20 %, then its revert PR #77). The tolerance for a Prometheus outage was added by ADR-074 after build #59 on 23 Dec.

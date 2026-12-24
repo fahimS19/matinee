@@ -30,3 +30,4 @@
   - The 7-day values are built from the recorded 5-minute ratios, so they start when the rules were deployed (18 Dec, 04:00 UTC) and cover a full week only from 25 Dec. Earlier incidents (the #661171 rollback test) are not in them.
   - Prometheus reads `1GB` as 1 GiB (flags page: `storage.tsdb.retention.size` 1GiB).
   - Proven 18 Dec (#661177, PR #63): in PROD the 6 Sloth groups are loaded and the 4 burn-rate alert rules inactive; the SLO dashboard showed availability 100 %, latency 100 %, error budget 100 % left at 04:14 UTC. In DEV (slow VM) latency was 97.87 % with 57.5 % of the budget left, and `BookingApiLatencyBudgetBurn` reached Mailpit (firing 03:59:15 UTC, resolved 04:09:57, firing 04:14:56).
+- **Accepted 23 Dec 2026 (#661199):** proven 18 Dec (above); the SLO dashboard and the burn-rate alerts have run in both clusters since. The two alerts link to `06-runbook.md` §7.11 and §7.12 (#661197).
