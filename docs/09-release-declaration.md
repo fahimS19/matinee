@@ -96,6 +96,12 @@ Measured from booking-svc's own metrics by the Sloth rules, read on the Grafana 
 (or the queries in `06-runbook.md` §8.1). The burn rate was 0 for both and no burn-rate alert was firing. Prometheus started empty after the full rebuild on 22 Dec, so the figures cover 22–24 Dec
 (three working days), not a full 7-day window; see §5.
 
+Requests in that window (22 Dec to 24 Dec, 13:23 Dhaka): about 1,257 on the booking API (`/api/booking/*`), 4 of them answered with a 5xx.
+By plain count that is 99.68 %; the Sloth figure above averages the short-window ratios over time, so it differs a little. Both are above the target.
+
+**Limit:** the figures come from booking-svc's own metrics. Requests that fail while booking-svc or the server is down
+(no answer, or a 502/503 from Traefik) are not counted, so users can see more errors than these figures show.
+
 ### 3.2 Recovery
 
 | Target (BRD) | Measured | Met |
@@ -155,6 +161,9 @@ Each must-have of the BRD (§5), where it is proven, and the re-check in DEV, PR
 | One server, one zone (the AWS rules allow one server) | a server failure is a full outage: about 2 min for a reboot, about 15 min for a rebuild | the watchdog alarms recover or reboot the server (`06-runbook.md` §7.13, §7.14); rebuild: `07-recovery.md` §2.1 |
 | Memory is tight: about 1 GiB available and about 0.7 GiB swap in use | no room for more replicas or new components; no autoscaling (HPA): the node is fixed and metrics-server is kept only for `kubectl top` | `NodeMemoryHigh` and `ContainerMemoryNearLimit` alerts (`06-runbook.md` §7.8, §7.9) |
 | No Elastic IP and no domain | the address changes at every start; the certificate is self-signed, so browsers warn once | `06-runbook.md` §3 |
+| The site is open to the whole internet (ports 80 and 443) | needed, because it is a public booking site; what protects it: only 80 and 443 are open in the security group, HTTP goes to HTTPS, no SSH (SSM only), the admin UIs are reached only through SSM port forwarding, and NetworkPolicies let each app pod reach only what it needs. There is no rate limit or WAF | add a rate limit at Traefik and a WAF in front if the site gets real traffic |
+| A bad release reaches some users before the canary stops it | about one in five requests can fail for about 90 seconds (103 × 503 on 17 Dec, 94 × 503 in 87 s on 21 Dec) | start the canary at 5 % of the traffic to make this smaller |
+| One backup a day (18:30 on working days) | if the disk is lost before the evening backup, the paid bookings of that day are lost; inside the 24-hour target | for a real cinema: a backup every hour, or continuous WAL archiving of PostgreSQL to S3 |
 | Server off outside 09:00–19:00 on working days | the app is not reachable at night, at weekends and on holidays, by design | start by hand: `06-runbook.md` §2.2 |
 | Mock payment, e-tickets only in the log in PROD | no real money and no real email to customers (out of scope in the BRD) | — |
 | The SLO window started again on 22 Dec (rebuild drill) | the SLO figures in §3.1 cover three working days, not 7 days; every rebuild empties Prometheus | read the *SLO* dashboard again after a full week of operation |
