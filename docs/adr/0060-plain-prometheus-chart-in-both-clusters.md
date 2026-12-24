@@ -20,3 +20,4 @@
   - No `ServiceMonitor` or `PrometheusRule` objects: alert and SLO rules go into the chart's `serverFiles` (the Sloth CLI can write plain rule files), in #661176 and #661177.
   - A new service is scraped only after it is added to the `matinee-services` job.
   - Replaces the kube-prometheus-stack part of ADR-021; ADR-044 is unchanged.
+- **Accepted 23 Dec 2026 (#661199):** running in DEV and PROD since 17 Dec (#661173). It feeds the canary analysis (ADR-061), the alerts (ADR-062), the SLOs (ADR-063) and the laptop Grafana. Retention became 7 days with a 1 GB cap in ADR-063.

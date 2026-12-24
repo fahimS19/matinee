@@ -25,3 +25,4 @@
   - Test pods in `matinee` and `data` must pass `restricted` (non-root, no privilege escalation, `drop: [ALL]`, RuntimeDefault seccomp), as in the check script.
   - Third-party namespaces stay open; reviewed in #661191 (ADR-075).
 - **Completed by ADR-075 (23 Dec 2026):** the #661191 review keeps `argo-rollouts`, `kube-system`, `monitoring` and `platform` open (`argocd` has its chart's own 4 policies). Nothing in them is reachable from outside the server; a pod there can still use `role-ec2` through the metadata service, which is recorded as an accepted risk.
+- **Accepted 23 Dec 2026 (#661199):** proven in PROD 21 Dec (#661190, PR #80: `enforce=restricted`, 13 + 8 NetworkPolicies, the check script blocked an unlabelled pod and opened exactly each component's dependencies), reviewed in #661191, and unchanged through the restore drills (#661187) and failure tests (#661188).

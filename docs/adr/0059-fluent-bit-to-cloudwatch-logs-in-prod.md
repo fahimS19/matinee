@@ -19,3 +19,4 @@
   - The container runs as root (the node's log files are root-only) but with no capabilities, no privilege escalation and a read-only root filesystem; read positions are kept in the host folder `/var/lib/fluent-bit`.
   - A new component needs its group in `logs.tf` and its path in the Fluent Bit input, or its lines are not shipped.
   - DEV has no Fluent Bit; its logs stay in `kubectl logs`.
+- **Accepted 23 Dec 2026 (#661199):** proven in PROD 16 Dec (#661174, PR #46): 3 requests with one `X-Request-ID` found in `/trainee-30246/matinee/booking-svc` by Logs Insights, from both pods; Fluent Bit used 4m CPU and 6 MiB. Used since for the logs of the failure tests (#661188) and in the runbook (`06-runbook.md` §6.3).
