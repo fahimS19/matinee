@@ -567,7 +567,7 @@ That leaves ~1.1 GiB of headroom. It is not enough for a full kube-prometheus-st
 | S3, ECR, CloudWatch, SNS                    | ~1–2        |
 | **Total**                                   | **~13–16**  |
 
-Checked in Cost Explorer twice a week (filtered by tag `Owner`).
+Checked in Cost Explorer twice a week (filtered by tag `Owner`). Measured (#661196): 4.94 USD for 1–23 Dec, about 13 USD a month on the schedule. Actual cost so far, the monthly figures (on the schedule and always on), the savings per choice and the destroy at handover: `08-cost-report.md` (#661196).
 
 ---
 
